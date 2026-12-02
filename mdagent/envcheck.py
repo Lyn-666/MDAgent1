@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import openmm
 from openmm import app
@@ -15,7 +16,15 @@ def available_platforms() -> list[str]:
     return [openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())]
 
 
+PREFERRED = ("CUDA", "HIP", "OpenCL", "CPU")   # NVIDIA, AMD, other GPUs (Apple), no GPU
+
+
 def fastest_platform() -> str:
+    """The platform to use when none is named: a fixed order (OpenMM's own speed numbers do not rank HIP)."""
+    names = available_platforms()
+    for name in PREFERRED:
+        if name in names:
+            return name
     platforms = [openmm.Platform.getPlatform(i) for i in range(openmm.Platform.getNumPlatforms())]
     return max(platforms, key=lambda p: p.getSpeed()).getName()
 
@@ -73,11 +82,15 @@ def check_environment(platform: str | None = None, forcefield_files: tuple[str, 
         if error:
             problems.append(platform_fix(chosen, error, names))
     if not any(p in names for p in GPU_PLATFORMS):
+        failures = [f for f in openmm.Platform.getPluginLoadFailures() if "CUDA" in f or "HIP" in f or "OpenCL" in f]
         notes.append("WARNING: no GPU platform was found. MD on the CPU is very slow. "
-                     f"If this computer has a GPU, reinstall OpenMM: {REINSTALL}")
+                     f"If this computer has a GPU, reinstall OpenMM: {REINSTALL}"
+                     + ("".join(f"\n  {f}" for f in failures[:1]) if failures else ""))
+    elif sys.platform == "darwin":
+        notes.append("macOS: the GPU is used through OpenCL (usually much slower than CUDA on a recent NVIDIA GPU).")
     elif "CUDA" not in names and "HIP" not in names:
-        notes.append("WARNING: the CUDA platform is missing, so OpenMM uses OpenCL, which is usually "
-                     f"slower on NVIDIA GPUs. To get CUDA back: {REINSTALL}")
+        notes.append("WARNING: neither CUDA (NVIDIA) nor HIP (AMD) is available, so OpenMM uses OpenCL, which is "
+                     f"usually slower. To get CUDA or HIP: {REINSTALL}")
 
     data = os.path.join(os.path.dirname(app.__file__), "data")
     missing = [f for f in forcefield_files if not os.path.exists(os.path.join(data, f))]

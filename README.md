@@ -68,8 +68,9 @@ MDAgent currently does not support binding free-energy calculations.
 
 ### Requirements
 
-- Linux
-- NVIDIA GPU with CUDA support
+- Linux with an NVIDIA GPU (the main, tested target), or
+- Linux (x86-64, glibc 2.34 or newer, for example Ubuntu 22.04) with an AMD GPU and ROCm 6 or 7 (not yet tested on real hardware), or
+- macOS, Apple silicon or Intel (uses the GPU through OpenCL; slower, good for tests and small systems; not yet tested on real hardware)
 - Conda
 - A Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan)
 
@@ -99,13 +100,22 @@ The script checks your NVIDIA driver and installs one of three fixed, tested com
 
 Drivers older than 520 (from before October 2022) must be updated first. GPUs from Maxwell (2014) to Blackwell (RTX 50 series) are supported. To see first what it would install, run `bash scripts/install.sh --check`. Running it again repairs an existing `mdagent` environment.
 
+On other computers the same command chooses for you:
+
+| Computer | Installed |
+|---|---|
+| Linux with an AMD GPU and ROCm 6 or 7 | OpenMM 8.6.1 with its HIP platform for your ROCm version (official pip packages) |
+| macOS | OpenMM 8.6.1 from conda-forge, using the GPU through OpenCL |
+
+Install ROCm yourself first ([AMD's instructions](https://rocm.docs.amd.com)); the script finds its version. With ROCm 5 or older, update ROCm.
+
 ### 3. Verify the Installation
 
 ```bash
 python -m openmm.testInstallation
 ```
 
-Confirm that the CUDA platform reports:
+Confirm that the CUDA platform (HIP on AMD, OpenCL on a Mac) reports:
 
 ```text
 Successfully computed forces
@@ -224,7 +234,7 @@ Importantly, MDAgent distinguishes between obtaining a sufficiently supported re
 - Ligands are removed during default system preparation. Ligand-defined residue selections can be used to identify regions of interest, but simulations that retain ligands require a preparameterized system.
 - To simulate a ligand-containing system, provide prepared Amber topology and coordinate files (`.prmtop` and `.inpcrd`).
 - Actual simulation throughput depends on system size, hardware, and simulation settings.
-- On a computer with several NVIDIA GPUs, the replicas of each round run at the same time, one per GPU. The total compute stays the same, but you wait about as many times less as there are GPUs. Nothing needs to be set. To use only some GPUs, say so in the chat (for example "use GPUs 0 and 2") or add `--gpus 0,2`; `--gpus 1` runs the replicas one after another on one GPU.
+- On a computer with several NVIDIA or AMD GPUs, the replicas of each round run at the same time, one per GPU. The total compute stays the same, but you wait about as many times less as there are GPUs. Nothing needs to be set. To use only some GPUs, say so in the chat (for example "use GPUs 0 and 2") or add `--gpus 0,2`; `--gpus 1` runs the replicas one after another on one GPU.
 
 ## Results and Reproducibility
 

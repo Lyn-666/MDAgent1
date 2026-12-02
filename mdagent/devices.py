@@ -1,11 +1,12 @@
 """Which GPUs the replicas of one round can run on at the same time.
 
-With several NVIDIA GPUs, each replica of a round runs in its own process on its own GPU (agent.run_loop, worker.py).
-The total compute is the same; the waiting time falls by about the number of GPUs. With one GPU, or on another
+With several NVIDIA GPUs (CUDA) or AMD GPUs (HIP), each replica of a round runs in its own process on its own GPU
+(agent.run_loop, worker.py). The total compute is the same; the waiting time falls by about the number of GPUs. With one GPU, or on another
 platform (CPU, OpenCL), the replicas run one after another in the run's own process, as before.
 
 The setting `gpus` (MDSettings, command-line option --gpus):
-  "auto"   all GPUs this process may see (CUDA_VISIBLE_DEVICES if set, otherwise nvidia-smi)
+  "auto"   all GPUs this process may see (CUDA_VISIBLE_DEVICES or HIP_VISIBLE_DEVICES if set, otherwise
+           nvidia-smi or rocminfo)
   "0,2"    these GPUs
   "1"      one GPU only: no parallel replicas
 """
@@ -27,31 +28,39 @@ def parse(setting: str | None) -> str:
     raise ValueError(f"--gpus {setting!r}: use auto, 1, or a list of GPU numbers such as 0,1 (see nvidia-smi).")
 
 
-def visible_gpus() -> list[str]:
-    """The NVIDIA GPUs this process may use, as CUDA device numbers."""
-    env = os.environ.get("CUDA_VISIBLE_DEVICES")
+VISIBLE = {"CUDA": "CUDA_VISIBLE_DEVICES", "HIP": "HIP_VISIBLE_DEVICES"}   # how a worker sees only its own GPU
+
+
+def visible_gpus(platform: str = "CUDA") -> list[str]:
+    """The GPUs this process may use with this platform, as device numbers."""
+    env = os.environ.get(VISIBLE[platform])
     if env is not None:
         return [x.strip() for x in env.split(",") if x.strip() and x.strip() != "-1"]
+    if platform == "CUDA":
+        command = ["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"]
+    else:
+        command = ["rocminfo"]
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=20)
+        out = subprocess.run(command, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return []
     if out.returncode != 0:
         return []
-    return [line.strip() for line in out.stdout.splitlines() if line.strip().isdigit()]
+    if platform == "CUDA":
+        return [line.strip() for line in out.stdout.splitlines() if line.strip().isdigit()]
+    # rocminfo lists every agent (CPUs too); the GPUs are the agents named gfx..., in device order.
+    n = sum(1 for line in out.stdout.splitlines() if re.match(r"\s*Name:\s*gfx", line))
+    return [str(i) for i in range(n)]
 
 
-def parallel_gpus(setting: str | None, platform: str | None) -> list[str]:
-    """The GPUs to spread the replicas over, or [] to run them one after another in this process."""
+def parallel_gpus(setting: str | None, platform: str | None) -> tuple[str, list[str]]:
+    """(platform, GPUs) to spread the replicas over; the list is empty to run them one after another here."""
     s = parse(setting)
-    if s == "1":
-        return []
     if platform is None:
         from .envcheck import fastest_platform
 
         platform = fastest_platform()
-    if platform != "CUDA":
-        return []
-    gpus = visible_gpus() if s == "auto" else s.split(",")
-    return gpus if len(gpus) > 1 else []
+    if s == "1" or platform not in VISIBLE:
+        return platform, []
+    gpus = visible_gpus(platform) if s == "auto" else s.split(",")
+    return platform, (gpus if len(gpus) > 1 else [])

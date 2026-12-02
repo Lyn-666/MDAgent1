@@ -161,7 +161,7 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 - Ligands are removed unless you provide a prepared Amber system.
 - Distances cannot use enhanced sampling yet, and have no free-energy surface yet.
 - Replicas run one after another on one GPU. Several GPUs are not used at the same time.
-- The main target is Linux with an NVIDIA GPU. macOS is only good for tests of a few minutes. On Windows, use WSL2.
+- The main target is Linux with an NVIDIA GPU. AMD GPUs (Linux, ROCm 6 or 7) and Macs (GPU through OpenCL) are new and not yet tested on real hardware: if you have one, your feedback is very welcome. On Windows, use WSL2.
 - The chat with a ChatGPT (Codex) login has not been tried in a real setup yet. If you use it, please watch it closely and report what you see.
 
 ## Troubleshooting

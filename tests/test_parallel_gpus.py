@@ -25,15 +25,36 @@ def test_gpu_setting_is_checked():
             devices.parse(bad)
 
 
-def test_parallel_only_on_cuda_with_two_or_more_gpus(monkeypatch):
+def test_parallel_only_on_cuda_or_hip_with_two_or_more_gpus(monkeypatch):
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0,1,3")
-    assert devices.parallel_gpus("auto", "CUDA") == ["0", "1", "3"]
-    assert devices.parallel_gpus("0,2", "CUDA") == ["0", "2"]
-    assert devices.parallel_gpus("1", "CUDA") == []          # Turned off.
-    assert devices.parallel_gpus("auto", "CPU") == []        # Not on the CPU or OpenCL.
-    assert devices.parallel_gpus("auto", "OpenCL") == []
+    assert devices.parallel_gpus("auto", "CUDA") == ("CUDA", ["0", "1", "3"])
+    assert devices.parallel_gpus("0,2", "CUDA") == ("CUDA", ["0", "2"])
+    assert devices.parallel_gpus("1", "CUDA") == ("CUDA", [])          # Turned off.
+    assert devices.parallel_gpus("auto", "CPU") == ("CPU", [])         # Not on the CPU or OpenCL.
+    assert devices.parallel_gpus("auto", "OpenCL") == ("OpenCL", [])
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
-    assert devices.parallel_gpus("auto", "CUDA") == []       # One GPU: as before.
+    assert devices.parallel_gpus("auto", "CUDA") == ("CUDA", [])       # One GPU: as before.
+    monkeypatch.setenv("HIP_VISIBLE_DEVICES", "1,2")                    # AMD reads its own variable.
+    assert devices.parallel_gpus("auto", "HIP") == ("HIP", ["1", "2"])
+
+
+def test_amd_gpus_are_counted_from_rocminfo(monkeypatch):
+    import subprocess
+
+    monkeypatch.delenv("HIP_VISIBLE_DEVICES", raising=False)
+    listing = "  Name:                    AMD EPYC 7763\n  Name:                    gfx90a\n  Name:   gfx90a\n"
+    monkeypatch.setattr(devices.subprocess, "run",
+                        lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, listing, ""))
+    assert devices.visible_gpus("HIP") == ["0", "1"]
+
+
+def test_fixed_platform_order(monkeypatch):
+    from mdagent import envcheck
+
+    for names, chosen in [(["Reference", "CPU", "OpenCL", "HIP"], "HIP"), (["Reference", "CPU", "OpenCL"], "OpenCL"),
+                          (["Reference", "CPU", "OpenCL", "CUDA"], "CUDA"), (["Reference", "CPU"], "CPU")]:
+        monkeypatch.setattr(envcheck, "available_platforms", lambda names=names: names)
+        assert envcheck.fastest_platform() == chosen
 
 
 def test_visible_gpus_reads_nvidia_smi(monkeypatch):
@@ -107,6 +128,20 @@ def test_replicas_run_at_the_same_time_one_per_gpu(tmp_path):
     assert any(line.startswith("[GPU ") and line.endswith("working") for line in lines)
 
 
+def test_amd_workers_see_one_gpu_each_through_hip_visible_devices(tmp_path, monkeypatch):
+    script = tmp_path / "fake_hip_worker.py"
+    script.write_text("import json, os, sys\njob = json.load(open(sys.argv[1]))\n"
+                      "json.dump({'gpu': os.environ['HIP_VISIBLE_DEVICES'], 'platform': job['md']['platform'],"
+                      " 'cuda': os.environ.get('CUDA_VISIBLE_DEVICES')},"
+                      " open(os.path.join(job['run_dir'], 'log_%d.json' % job['replica']), 'w'))\n")
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    agent.run_parallel(tmp_path, MDSettings(), _jobs(tmp_path, 2), ["0", "1"], lambda line: None,
+                       command=[sys.executable, str(script)], platform="HIP")
+    logs = [json.loads((tmp_path / f"log_{i}.json").read_text()) for i in range(2)]
+    assert sorted(e["gpu"] for e in logs) == ["0", "1"]
+    assert all(e["platform"] == "HIP" and e["cuda"] is None for e in logs)
+
+
 def test_a_failed_replica_is_reported_after_the_others_finish(tmp_path, monkeypatch):
     monkeypatch.setenv("FAIL", "1")
     with pytest.raises(RuntimeError, match="replica 1 on GPU"):
@@ -120,13 +155,13 @@ def test_run_loop_uses_the_gpus_and_records_them(tmp_path, monkeypatch):
 
     seen = []
 
-    def fake_parallel(run_dir, md, jobs, gpus, log, command=None):
+    def fake_parallel(run_dir, md, jobs, gpus, log, command=None, platform="CUDA"):
         seen.append(([j["replica"] for j in jobs], gpus))
         for j in jobs:
             for s in j["segments"]:
                 part_path(run_dir, j["replica"], s["part"], ".state.xml").write_text("x")
     monkeypatch.setattr(agent, "run_parallel", fake_parallel)
-    monkeypatch.setattr(agent.devices, "parallel_gpus", lambda setting, platform: ["0", "1"])
+    monkeypatch.setattr(agent.devices, "parallel_gpus", lambda setting, platform: ("CUDA", ["0", "1"]))
     monkeypatch.setattr(agent, "_diagnose_and_decide", lambda run_dir, state: ([], [Decision("x", "done", "ok")], 0.0))
     monkeypatch.setattr(agent, "_record", lambda *a, **k: "")
     monkeypatch.setattr(agent, "format_report", lambda *a, **k: "")

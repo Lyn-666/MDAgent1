@@ -873,9 +873,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="A dodecahedron needs about 30%% fewer waters than a cube.")
     r.add_argument("--setup-only", action="store_true",
                    help="Build the system and stop. Start MD later with 'resume'.")
-    r.add_argument("--platform", default=None, help="OpenMM platform: CUDA, OpenCL or CPU.")
+    r.add_argument("--platform", default=None, help="OpenMM platform: CUDA (NVIDIA), HIP (AMD), OpenCL or CPU. Default: the fastest one.")
     r.add_argument("--gpus", default="auto", type=_gpus,
-                   help="GPUs for running the replicas of a round at the same time: auto (all visible NVIDIA GPUs), "
+                   help="GPUs for running the replicas of a round at the same time: auto (all visible NVIDIA or AMD GPUs), "
                         "a list such as 0,2, or 1 (one GPU, replicas one after another). Default: auto.")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--mode", default="auto", choices=["auto", "guided"],

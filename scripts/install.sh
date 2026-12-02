@@ -15,6 +15,12 @@
 # on a 13.3 driver), and OpenMM then fails with CUDA_ERROR_UNSUPPORTED_PTX_VERSION. CUDA 12.9 (A) runs on all newer
 # drivers and, unlike CUDA 13, still supports GPUs from Maxwell (2014) to Blackwell (RTX 50). OpenMM 8.2 (C) is the
 # last OpenMM built for CUDA 11.8; Blackwell GPUs need driver 570 or newer anyway, so they always get A or B.
+# Other GPUs (2026-12-02, step 3 of the multi-platform plan; not yet tried on such computers):
+#   H. AMD GPU on Linux x86-64 with ROCm 6 or 7: the official pip packages openmm[hip6] or openmm[hip7] 8.6.1 (the
+#      HIP platform; the conda-forge openmm-hip package stopped at OpenMM 8.1) and pdbfixer from pip. ROCm itself is
+#      installed by the user (AMD's instructions); the script finds its version and libraries.
+#   M. macOS (Apple silicon or Intel): conda-forge OpenMM 8.6.1, which uses the GPU through OpenCL.
+# No GPU found: combination A runs on the CPU, only for short tests.
 # If the environment exists, it is repaired in place; otherwise it is created from environment.yml.
 # Last, the language model for the chat: Claude Code (claude) or Codex (codex), installed into the environment with
 # its own Node.js (no admin rights, no PATH changes) unless already on this computer, and logged in. Login works
@@ -28,6 +34,8 @@ ENV_NAME="${MDAGENT_ENV:-mdagent}"
 A_CUDA="12.9"; A_OPENMM="8.6.1"
 B_CUDA="12.6"; B_OPENMM="8.4.0"      # B_CUDA: the lowest driver CUDA version for combination B
 C_CUDA="11.8"; C_OPENMM="8.2.0"      # also the lowest driver CUDA version MDAgent supports
+H_OPENMM="8.6.1"; H_PDBFIXER="1.12.0"  # AMD: pip packages OpenMM-HIP-6 / OpenMM-HIP-7 exist for Linux x86-64
+M_OPENMM="8.6.1"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 cd "$(dirname "$0")/.."
@@ -44,12 +52,14 @@ version_ge() {   # version_ge A B: true when A >= B (major.minor)
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]
 }
 
-# --- 1. What the computer has: the CUDA version the driver supports ("CUDA Version", or "CUDA UMD Version" in
-# newer drivers), and the GPUs with their compute capability (with several GPUs, the oldest one counts).
+# --- 1. What the computer has. macOS first; then an NVIDIA driver: the CUDA version it supports ("CUDA Version",
+# or "CUDA UMD Version" in newer drivers) and the GPUs with their compute capability (with several GPUs, the oldest
+# one counts); then AMD GPUs with ROCm.
+os_name="$(uname -s)"
 cuda=""
 gpus=""
 cc_min=""
-if command -v nvidia-smi >/dev/null 2>&1; then
+if [ "$os_name" != Darwin ] && command -v nvidia-smi >/dev/null 2>&1; then
     cuda="$(nvidia-smi 2>/dev/null | grep -oE 'CUDA( UMD)? Version: *[0-9]+\.[0-9]+' | grep -oE '[0-9]+\.[0-9]+$' | head -n 1 || true)"
     gpus="$(nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader 2>/dev/null || true)"
     cc_min="$(printf '%s\n' "$gpus" | awk -F', *' 'NF >= 2 && $2 ~ /^[0-9]+\.[0-9]+$/ {print $2}' | sort -V | head -n 1)"
@@ -58,16 +68,63 @@ if command -v nvidia-smi >/dev/null 2>&1; then
         printf '%s\n' "$gpus" | sed 's/^/    /'
     fi
 fi
+rocm_path="${ROCM_PATH:-/opt/rocm}"
+amd_gpus=""
+hip_major=""
+if [ "$os_name" = Linux ] && [ -z "$cuda" ]; then
+    rocminfo_exe="$(command -v rocminfo 2>/dev/null || true)"
+    [ -z "$rocminfo_exe" ] && [ -x "$rocm_path/bin/rocminfo" ] && rocminfo_exe="$rocm_path/bin/rocminfo"
+    if [ -n "$rocminfo_exe" ]; then
+        amd_gpus="$("$rocminfo_exe" 2>/dev/null | awk '/^ *Name: *gfx/ {print $2}' | sort | uniq -c | awk '{print $2 " x" $1}' | paste -sd ' ' - || true)"
+    fi
+    if [ -r "$rocm_path/.info/version" ]; then
+        hip_major="$(grep -oE '^[0-9]+' "$rocm_path/.info/version" | head -n 1 || true)"
+    fi
+    if [ -z "$hip_major" ]; then
+        hip_major="$( (ldconfig -p 2>/dev/null; ls "$rocm_path/lib" 2>/dev/null) | grep -oE 'libamdhip64\.so\.[0-9]+' | grep -oE '[0-9]+$' | sort -n | tail -n 1 || true)"
+    fi
+fi
 
 # --- 2. Choose the combination.
+kind=nvidia                 # nvidia, amd, mac or cpu
 cuda_pin="cuda-version=$A_CUDA"
 openmm_pin="openmm=$A_OPENMM"
 use_cuda=1
-if [ -z "$cuda" ]; then
-    use_cuda=0
-    say "No NVIDIA driver found (nvidia-smi is missing or failed)."
+if [ "$os_name" = Darwin ]; then
+    kind=mac; use_cuda=0
+    cuda_pin=""; openmm_pin="openmm=$M_OPENMM"
+    say "macOS ($(uname -m)): installing combination M (OpenMM $M_OPENMM from conda-forge, GPU through OpenCL)."
+    echo "OpenCL on a Mac is usually much slower than CUDA on a recent NVIDIA GPU: good for tests and small systems."
+elif [ -z "$cuda" ] && { [ -n "$amd_gpus" ] || [ -n "$hip_major" ]; }; then
+    kind=amd; use_cuda=0
+    say "AMD GPUs (ROCm): ${amd_gpus:-none listed by rocminfo}; ROCm ${hip_major:-?} in $rocm_path."
+    glibc="$(ldd --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || true)"
+    if [ "$(uname -m)" != x86_64 ]; then
+        echo "OpenMM's HIP platform is built only for x86-64 computers; this one is $(uname -m)."
+        exit 1
+    elif [ -n "$glibc" ] && ! version_ge "$glibc" "2.34"; then
+        echo "OpenMM's HIP packages need glibc 2.34 or newer (for example Ubuntu 22.04, RHEL 9); this computer has $glibc."
+        exit 1
+    elif [ -z "$hip_major" ] || [ "$hip_major" -lt 6 ]; then
+        echo "MDAgent needs ROCm 6 or 7 for AMD GPUs (found: ${hip_major:-no version}). Install it with AMD's"
+        echo "instructions (https://rocm.docs.amd.com), reboot, and run this script again."
+        exit 1
+    elif [ "$hip_major" -gt 7 ]; then
+        echo "ROCm $hip_major is newer than the OpenMM HIP packages (built for ROCm 6 and 7). Please tell the person"
+        echo "who invited you; until then, install ROCm 7 next to it or run on the CPU."
+        exit 1
+    fi
+    cuda_pin=""; openmm_pin=""
+    echo "Installing combination H (OpenMM $H_OPENMM with the HIP platform for ROCm $hip_major, from pip)."
+elif [ -z "$cuda" ]; then
+    kind=cpu; use_cuda=0
+    say "No NVIDIA driver and no AMD ROCm found."
+    if command -v lspci >/dev/null 2>&1 && lspci 2>/dev/null | grep -iE 'VGA|Display|3D' | grep -qiE 'AMD|ATI'; then
+        echo "This computer has an AMD graphics device. To use it, install ROCm 6 or 7 (https://rocm.docs.amd.com)"
+        echo "and run this script again; integrated graphics are usually not supported by ROCm."
+    fi
     echo "MDAgent installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) without a GPU. That is fine for short tests"
-    echo "on the CPU, but real runs need an NVIDIA GPU with its driver."
+    echo "on the CPU, but real runs need a GPU (NVIDIA with its driver, or AMD with ROCm)."
 elif [ -n "$cc_min" ] && ! version_ge "$cc_min" "5.0"; then
     # Kepler and older (compute capability below 5.0): their last drivers support at most CUDA 11.4.
     use_cuda=0
@@ -109,29 +166,63 @@ fi
 
 # --- 4. Create the environment, or repair the existing one.
 create_env() {
-    say "Creating the environment '$ENV_NAME' from environment.yml ($cuda_pin, $openmm_pin)."
-    spec="$(mktemp --suffix=.yml)"
-    # environment.yml holds combination A; replace its two pins with the chosen ones.
-    sed -e "s|^  - cuda-version=.*|  - $cuda_pin|" -e "s|^  - openmm=.*|  - $openmm_pin|" environment.yml > "$spec"
+    say "Creating the environment '$ENV_NAME' from environment.yml (${cuda_pin:-no CUDA}, ${openmm_pin:-OpenMM from pip})."
+    spec_dir="$(mktemp -d)"
+    spec="$spec_dir/environment.yml"
+    # environment.yml holds combination A; replace its pins with the chosen ones, or drop them (an empty pin).
+    # For AMD, OpenMM and pdbfixer come from pip below, so they are dropped too.
+    sed -e "s|^  - cuda-version=.*|${cuda_pin:+  - $cuda_pin}|" -e "s|^  - openmm=.*|${openmm_pin:+  - $openmm_pin}|" \
+        environment.yml | { if [ "$kind" = amd ]; then grep -v '^  - pdbfixer$'; else cat; fi; } | grep -v '^$' > "$spec"
     conda env create -n "$ENV_NAME" -f "$spec"
-    rm -f "$spec"
+    rm -rf "$spec_dir"
 }
 env_exists() { conda env list | awk '{print $1}' | grep -qx "$ENV_NAME"; }
 if env_exists && [ "${MDAGENT_FRESH:-0}" = 1 ]; then
     say "MDAGENT_FRESH=1: deleting the environment '$ENV_NAME' to create it again."
     conda env remove -y -n "$ENV_NAME"
 fi
-if env_exists; then
-    say "The environment '$ENV_NAME' exists: setting it to $cuda_pin and $openmm_pin."
-    if ! conda install -y -n "$ENV_NAME" -c conda-forge "$cuda_pin" "$openmm_pin"; then
-        say "conda could not change the existing environment '$ENV_NAME' to $cuda_pin and $openmm_pin."
+if ! env_exists; then
+    create_env
+elif [ "$kind" = amd ]; then
+    say "The environment '$ENV_NAME' exists: replacing conda's OpenMM with OpenMM $H_OPENMM for ROCm $hip_major."
+    for pkg in openmm pdbfixer cuda-version; do
+        # Only conda's own copy; a copy from pip (channel "pypi") is replaced by pip below.
+        if conda list -n "$ENV_NAME" "^$pkg\$" 2>/dev/null | grep "^$pkg " | grep -vq pypi; then
+            conda remove -y -n "$ENV_NAME" --force "$pkg"
+        fi
+    done
+else
+    pins="$cuda_pin $openmm_pin"
+    say "The environment '$ENV_NAME' exists: setting it to ${pins# }."
+    # shellcheck disable=SC2086  # the pins have no spaces; an empty one must vanish
+    if ! conda install -y -n "$ENV_NAME" -c conda-forge $pins; then
+        say "conda could not change the existing environment '$ENV_NAME' to ${pins# }."
         echo "This happens when it holds CUDA parts of another major version. Create it again with:"
         echo "    MDAGENT_FRESH=1 bash scripts/install.sh"
         echo "This deletes only the environment; your runs and structures are in the MDAgent1 folder and stay."
         exit 1
     fi
-else
-    create_env
+fi
+ENV_PREFIX="$(conda run -n "$ENV_NAME" python -c 'import sys; print(sys.prefix)')"
+BIN="$ENV_PREFIX/bin"
+
+if [ "$kind" = amd ]; then
+    say "Installing OpenMM $H_OPENMM with the HIP platform (ROCm $hip_major) and pdbfixer $H_PDBFIXER from pip."
+    conda run -n "$ENV_NAME" python -m pip install --upgrade "openmm[hip$hip_major]==$H_OPENMM" "pdbfixer==$H_PDBFIXER"
+    # The HIP platform loads libamdhip64.so.N from ROCm. When ROCm did not register its library folder with the
+    # system, add it whenever the environment is activated (and remove it again on deactivate).
+    if ! ldconfig -p 2>/dev/null | grep -q "libamdhip64\.so\.$hip_major "; then
+        mkdir -p "$ENV_PREFIX/etc/conda/activate.d" "$ENV_PREFIX/etc/conda/deactivate.d"
+        cat > "$ENV_PREFIX/etc/conda/activate.d/mdagent-rocm.sh" <<EOF
+export MDAGENT_LD_BEFORE="\${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$rocm_path/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+EOF
+        cat > "$ENV_PREFIX/etc/conda/deactivate.d/mdagent-rocm.sh" <<'EOF'
+if [ -n "${MDAGENT_LD_BEFORE:-}" ]; then export LD_LIBRARY_PATH="$MDAGENT_LD_BEFORE"; else unset LD_LIBRARY_PATH; fi
+unset MDAGENT_LD_BEFORE
+EOF
+        echo "Added $rocm_path/lib to LD_LIBRARY_PATH inside '$ENV_NAME'."
+    fi
 fi
 
 # --- 5. MDAgent itself, then a check that OpenMM really runs on the GPU.
@@ -149,7 +240,24 @@ print('$1 works.' if error is None else '$1 does not work: ' + error)
 sys.exit(0 if error is None else 1)"
 }
 gpu_ok=1
-if [ "$use_cuda" = 1 ] && platform_ok CUDA; then
+if [ "$kind" = amd ]; then
+    if ! platform_ok HIP; then
+        gpu_ok=0
+        say "OpenMM is installed, but its HIP platform does not work on this computer. Why it did not load:"
+        conda run -n "$ENV_NAME" python -c "
+import openmm
+for failure in openmm.Platform.getPluginLoadFailures():
+    print('   ', failure)"
+        platform_ok OpenCL && echo "The OpenCL platform works (slower). Short tests can use it: --platform OpenCL"
+        echo "Please send this whole output and the output of rocminfo to the person who invited you."
+    fi
+elif [ "$kind" = mac ]; then
+    if ! platform_ok OpenCL; then
+        gpu_ok=0
+        say "OpenMM is installed, but OpenCL does not work on this Mac; MDAgent would run on the CPU only."
+        echo "Please send this whole output to the person who invited you."
+    fi
+elif [ "$use_cuda" = 1 ] && platform_ok CUDA; then
     :
 elif [ -n "$cuda" ]; then
     gpu_ok=0
@@ -163,8 +271,6 @@ fi
 
 # --- 6. The language model for the chat. Its program lives in the environment's bin folder (on PATH after
 # 'conda activate'), unless it is already on this computer.
-ENV_PREFIX="$(conda run -n "$ENV_NAME" python -c 'import sys; print(sys.prefix)')"
-BIN="$ENV_PREFIX/bin"
 exe() { if [ -x "$BIN/$1" ]; then echo "$BIN/$1"; else command -v "$1" 2>/dev/null || true; fi; }
 logged_in() {   # claude auth status / codex login status: exit 0 when logged in
     local path; path="$(exe "$1")"

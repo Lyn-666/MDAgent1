@@ -395,9 +395,9 @@ def run_loop(
         full_ps = AdaptiveSettings.from_dict(state.adaptive).full_interval_ps if adaptive else None
         starts = _adaptive_starts(run_dir, state, part, log) if adaptive and part > 0 else None
         jobs = round_jobs(run_dir, state, part, next_ns, starts, full_ps, log)
-        gpus = devices.parallel_gpus(state.md.gpus, state.md.platform) if len(jobs) > 1 else []
+        platform, gpus = devices.parallel_gpus(state.md.gpus, state.md.platform) if len(jobs) > 1 else (None, [])
         if gpus:
-            run_parallel(run_dir, state.md, jobs, gpus, log)
+            run_parallel(run_dir, state.md, jobs, gpus, log, platform=platform)
         else:
             for job in jobs:
                 for seg in job["segments"]:
@@ -446,7 +446,7 @@ def round_jobs(run_dir: Path, state: RunState, part: int, ns: float, starts, ful
 
 
 def run_parallel(run_dir: Path, md: MDSettings, jobs: list[dict], gpus: list[str], log,
-                 command: list[str] | None = None) -> None:
+                 command: list[str] | None = None, platform: str = "CUDA") -> None:
     """Run the replica jobs at the same time, one process per GPU (worker.py). When there are more jobs than
     GPUs, the next job starts on the first GPU that is free. The workers stay in the run's process group, so
     stopping the run stops them too. Raises RuntimeError when a worker fails, after the others have finished
@@ -457,7 +457,7 @@ def run_parallel(run_dir: Path, md: MDSettings, jobs: list[dict], gpus: list[str
     import threading
 
     command = command or [sys.executable, "-m", "mdagent.worker"]
-    settings = dict(md.__dict__, platform="CUDA")
+    settings = dict(md.__dict__, platform=platform)
     job_dir = run_dir / "workers"
     job_dir.mkdir(exist_ok=True)
     log(f"Running {len(jobs)} replicas on {min(len(gpus), len(jobs))} GPUs at the same time (GPUs {','.join(gpus)}).")
@@ -473,7 +473,7 @@ def run_parallel(run_dir: Path, md: MDSettings, jobs: list[dict], gpus: list[str
             i = job["replica"]
             path = job_dir / f"replica_{i}.json"
             path.write_text(json.dumps(dict(job, md=settings)))
-            env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, PYTHONUNBUFFERED="1")
+            env = dict(os.environ, PYTHONUNBUFFERED="1", **{devices.VISIBLE[platform]: gpu})
             with lock:
                 log(f"replica {i}: started on GPU {gpu}.")
             proc = subprocess.Popen(command + [str(path)], env=env, stdout=subprocess.PIPE,
