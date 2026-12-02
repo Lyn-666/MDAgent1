@@ -126,6 +126,8 @@ MDAgent supports both terminal-based interaction and a local web interface:
 
 http://localhost:8765
 
+**On your phone or another computer:** when `mdagent start` asks, choose to let other devices in the same network open the page (or run `mdagent start --network`). The terminal then shows a link and a QR code; scan it with your phone. Only devices with this link can open the page. The web page also works well on phone screens. Use this only in a network you trust, because the connection is not encrypted.
+
 To start a simulation, describe your molecular system and scientific question in natural language.
 
 ### Example 1: Side-Chain Conformations Near a Binding Site

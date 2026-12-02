@@ -1079,6 +1079,9 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--lang", default=None, choices=["zh", "en"], help="Not given: MDAgent asks.")
     st.add_argument("--port", type=int, default=8765)
     st.add_argument("--no-browser", action="store_true", help="Do not open the browser.")
+    st.add_argument("--network", action="store_true", default=None,
+                    help="Also let phones and other computers in the same network open the web page, with an "
+                         "access link (and QR code) shown in the terminal.")
     st.set_defaults(func=cmd_start)
 
     c = sub.add_parser("chat", help="Talk with MDAgent: a local web page, or the terminal with --terminal.")
@@ -1089,6 +1092,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--lang", default="zh", choices=["zh", "en"], help="Language of the terminal mode.")
     c.add_argument("--port", type=int, default=8765)
     c.add_argument("--no-browser", action="store_true", help="Do not open the browser.")
+    c.add_argument("--network", action="store_true", default=None,
+                    help="Also let phones and other computers in the same network open the web page, with an "
+                         "access link (and QR code) shown in the terminal.")
     c.set_defaults(func=cmd_chat)
 
     a = sub.add_parser("ask", help="Describe the run in one sentence. The language model turns it into settings; "
@@ -1125,7 +1131,7 @@ def cmd_chat(args) -> int:
         root = Path.cwd()
         assistant = Assistant(root=root, backend=backends.choose(args.backend), runs=Runs(root), ui="terminal")
         return run_terminal(assistant, args.lang)
-    serve(Path.cwd(), args.backend, args.port, open_browser=not args.no_browser)
+    serve(Path.cwd(), args.backend, args.port, open_browser=not args.no_browser, network=bool(args.network))
     return 0
 
 
@@ -1317,7 +1323,8 @@ def cmd_experiment_a(args) -> int:
 def cmd_start(args) -> int:
     from .terminal import start
 
-    return start(Path.cwd(), args.backend, args.ui, args.lang, args.port, open_browser=not args.no_browser)
+    return start(Path.cwd(), args.backend, args.ui, args.lang, args.port, open_browser=not args.no_browser,
+                 network=args.network)
 
 
 def cmd_fetch(args) -> int:

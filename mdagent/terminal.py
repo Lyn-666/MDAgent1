@@ -229,20 +229,20 @@ def _choose(question: str, options: list[tuple[str, str]], default: str | None,
 
 def start(root: Path, backend: str | None = None, ui: str | None = None, lang: str | None = None,
           port: int = 8765, open_browser: bool = True, read: Callable[[str], str] = input,
-          out: Callable[[str], None] = print) -> int:
+          out: Callable[[str], None] = print, network: bool | None = None) -> int:
     """Ask for the interface language, the language model and the interface, then open it.
 
     Choices given as arguments are not asked. The last choices are remembered in
     runs/.chats/start.json and offered as defaults.
     """
     try:
-        return _start(root, backend, ui, lang, port, open_browser, read, out)
+        return _start(root, backend, ui, lang, port, open_browser, read, out, network)
     except (EOFError, KeyboardInterrupt):
         out("")
         return 1
 
 
-def _start(root, backend, ui, lang, port, open_browser, read, out) -> int:
+def _start(root, backend, ui, lang, port, open_browser, read, out, network=None) -> int:
     from .chat import Assistant, Runs, serve
 
     saved_path = root / "runs" / ".chats" / "start.json"
@@ -289,9 +289,18 @@ def _start(root, backend, ui, lang, port, open_browser, read, out) -> int:
                       ("terminal", "终端（就在这个窗口里）" if zh else "Terminal (in this window)")],
                      saved.get("ui"), read, out)
 
+    if ui == "web" and network is None:
+        network = _choose("只在这台电脑上打开网页，还是也让同一网络里的手机、其他电脑打开？" if zh else
+                          "Open the web page only on this computer, or also on phones and other computers in the same "
+                          "network?",
+                          [("local", "只在这台电脑上" if zh else "Only this computer"),
+                           ("network", "也让手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
+                            "Also phones and other computers (with the link or QR code shown in the terminal)")],
+                          "network" if saved.get("network") else "local", read, out) == "network"
+
     saved_path.parent.mkdir(parents=True, exist_ok=True)
-    saved_path.write_text(json.dumps({"lang": lang, "backend": backend, "ui": ui}))
+    saved_path.write_text(json.dumps({"lang": lang, "backend": backend, "ui": ui, "network": bool(network)}))
     if ui == "web":
-        serve(root, backend, port, open_browser=open_browser)
+        serve(root, backend, port, open_browser=open_browser, network=bool(network))
         return 0
     return run_terminal(Assistant(root=root, backend=backend, runs=Runs(root), ui="terminal"), lang, read, out)

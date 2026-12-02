@@ -15,6 +15,7 @@ dependencies:
   - scipy
   - pydantic>=2
   - pytest
+  - qrcode
   - pip
   - pip:
       - propka>=3.5

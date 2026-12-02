@@ -20,6 +20,7 @@ This test asks three questions:
 
 - **Installation fixed for all NVIDIA drivers from October 2022 on (driver 520 or newer):** the install script reads your driver and installs one of three fixed, tested CUDA and OpenMM combinations. This fixes CUDA errors such as `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`.
 - **The install script also installs the chat's language model** (Claude Code or Codex) and helps you log in, also on a server without a browser.
+- **Phone and other computers:** the chat web page can also be opened on your phone or another computer in the same network, with a link and QR code shown in the terminal (`mdagent start` asks). The page now fits phone screens.
 - **Peptides from a sequence:** say for example "simulate the peptide Ac-AAKAAAAKAA-NH2 and tell me the helix content of each residue". No PDB file is needed.
 
 **New in 0.1.0b2:**

@@ -457,3 +457,91 @@ def test_a_distance_request_becomes_a_distance_run(project):
     r = _assistant(project, ChatAction(action="plan_run", reply="ok", run_name="g2", pdb="examples/181L.pdb",
                                        plan=bad)).message("x")
     assert r["card"] is None and "A:88:XX is not in the structure" in r["reply"]
+
+
+def _server(project, monkeypatch, code, local=False):
+    """A real chat server on a free port; local=False makes every client look like another device."""
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from mdagent import chat
+
+    monkeypatch.setattr(chat, "is_local", lambda address: local)
+    a = Assistant(root=project, backend="claude", runs=Runs(project),
+                  call=lambda *args: ChatAction(action="answer", reply="hi"))
+    link = f"http://192.0.2.7:8765/?code={code}" if code else None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), chat.make_handler(a, code, link))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def _get(url, cookie=None, data=None):
+    import urllib.error
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    req = urllib.request.Request(url, data=data, headers={"Cookie": cookie} if cookie else {})
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        r = urllib.request.build_opener(NoRedirect).open(req, timeout=10)
+        return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def test_other_devices_need_the_access_code(project, monkeypatch):
+    server, base = _server(project, monkeypatch, code="s3cret-code-1234567")
+    try:
+        assert _get(base + "/")[0] == 403
+        assert _get(base + "/?code=wrong")[0] == 403
+        assert _get(base + "/api/runs")[0] == 403
+        assert _get(base + "/api/chat", data=b'{"text": "hi"}')[0] == 403
+        status, headers, _ = _get(base + "/?code=s3cret-code-1234567")
+        assert status == 303 and headers["Location"] == "/"
+        cookie = headers["Set-Cookie"].split(";")[0]
+        assert "HttpOnly" in headers["Set-Cookie"] and "SameSite=Lax" in headers["Set-Cookie"]
+        assert _get(base + "/", cookie)[0] == 200
+        assert _get(base + "/api/chat", cookie, data=b'{"text": "hi"}')[0] == 200
+        status, _, body = _get(base + "/api/access", cookie)
+        access = json.loads(body)
+        assert access["open"] and access["link"].endswith("code=s3cret-code-1234567") and "<svg" in access["qr"]
+    finally:
+        server.shutdown()
+
+
+def test_without_network_access_only_this_computer_connects(project, monkeypatch):
+    server, base = _server(project, monkeypatch, code=None)
+    try:
+        assert _get(base + "/")[0] == 403 and _get(base + "/?code=anything")[0] == 403
+    finally:
+        server.shutdown()
+    server, base = _server(project, monkeypatch, code=None, local=True)
+    try:
+        assert _get(base + "/")[0] == 200
+        assert json.loads(_get(base + "/api/access")[2]) == {"open": False, "link": None, "qr": None}
+    finally:
+        server.shutdown()
+
+
+def test_access_code_is_kept_and_private(project):
+    import stat
+
+    from mdagent.chat import access_code
+
+    first = access_code(project)
+    assert len(first) >= 16 and access_code(project) == first
+    path = project / "runs" / ".chats" / "access_code"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    path.unlink()
+    assert access_code(project) != first
+
+
+def test_is_local():
+    from mdagent.chat import is_local
+
+    assert is_local("127.0.0.1") and is_local("::1")
+    assert not is_local("192.168.1.20") and not is_local("garbage")

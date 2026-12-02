@@ -33,6 +33,10 @@ import os
 import re
 import shlex
 import signal
+import hmac
+import ipaddress
+import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -774,7 +778,81 @@ def _lang(body: dict) -> str:
     return "en" if body.get("lang") == "en" else "zh"
 
 
-def make_handler(assistant: Assistant):
+COOKIE = "mdagent_access"
+
+
+def access_code(root: Path) -> str:
+    """The access code for other devices: random, kept in runs/.chats/access_code (delete it for a new one)."""
+    path = root / "runs" / ".chats" / "access_code"
+    try:
+        code = path.read_text().strip()
+        if len(code) >= 16:
+            return code
+    except OSError:
+        pass
+    code = secrets.token_urlsafe(18)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(code + "\n")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+    return code
+
+
+def network_address() -> str:
+    """This computer's address in the local network (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 9))      # a documentation address; connect() on UDP only picks a route
+            return sock.getsockname()[0]
+    except OSError:
+        return socket.gethostbyname(socket.gethostname())
+
+
+def is_local(address: str) -> bool:
+    try:
+        return ipaddress.ip_address(address.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def qr_svg(text: str) -> str | None:
+    """The text as a QR code (SVG), or None when the qrcode package is missing."""
+    try:
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return None
+    image = qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
+    return image.to_string(encoding="unicode")
+
+
+def qr_text(text: str) -> str | None:
+    """The text as a QR code drawn with characters, for the terminal, or None without the qrcode package."""
+    try:
+        import io
+
+        import qrcode
+    except ImportError:
+        return None
+    code = qrcode.QRCode(border=2)
+    code.add_data(text)
+    out = io.StringIO()
+    code.print_ascii(out=out, invert=True)
+    return out.getvalue()
+
+
+FORBIDDEN_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MDAgent</title><body style="font-family:system-ui,sans-serif;max-width:32em;margin:3em auto;padding:0 16px">
+<h2>MDAgent</h2>
+<p>需要访问链接。请打开运行 MDAgent 的电脑终端里显示的链接，或者扫描那里的二维码。</p>
+<p>This page needs the access link. Open the link shown in the terminal of the computer that runs MDAgent, or scan
+the QR code there.</p></body>"""
+
+
+def make_handler(assistant: Assistant, code: str | None = None, link: str | None = None):
+    """code: the access code that other devices need (None: only this computer can connect)."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # Keep the terminal quiet.
             pass
@@ -823,13 +901,41 @@ def make_handler(assistant: Assistant):
         def _json(self, data, code=200):
             self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
+        def _allowed(self, query_code: str = "") -> bool:
+            """This computer always; another device only with the access code (link or cookie)."""
+            if is_local(self.client_address[0]):
+                return True
+            if code is None:
+                return False
+            from http.cookies import SimpleCookie
+
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+            given = query_code or (jar[COOKIE].value if COOKIE in jar else "")
+            return bool(given) and hmac.compare_digest(given.encode(), code.encode())
+
+        def _forbidden(self):
+            self._send(403, FORBIDDEN_PAGE.encode(), "text/html; charset=utf-8")
+
         def do_GET(self):
             from urllib.parse import parse_qs, urlparse
 
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
-            if url.path == "/":
+            if not self._allowed(q.get("code", "") if url.path == "/" else ""):
+                self._forbidden()
+                return
+            if url.path == "/" and "code" in q:
+                # Keep the code in a cookie and take it out of the address bar.
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"{COOKIE}={q['code']}; Path=/; HttpOnly; SameSite=Lax; "
+                                               "Max-Age=31536000")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif url.path == "/":
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            elif url.path == "/api/access":
+                self._json({"open": code is not None, "link": link, "qr": qr_svg(link) if link else None})
             elif url.path == "/api/chats":
                 self._json([{"id": c.id, "title": c.title, "updated": c.updated, "runs": c.runs}
                             for c in assistant.store.list() if c.history])
@@ -862,6 +968,9 @@ def make_handler(assistant: Assistant):
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if not self._allowed():
+                self._forbidden()
+                return
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")
             if self.path == "/api/chat":
@@ -874,11 +983,28 @@ def make_handler(assistant: Assistant):
     return Handler
 
 
-def serve(root: Path, backend: str, port: int, open_browser: bool = True) -> None:
+def print_network_access(link: str) -> None:
+    print("\nOther devices in the same network (phone, tablet, another computer) can open the chat with this link")
+    print("(同一网络里的手机、平板或其他电脑可以用这个链接打开对话)：")
+    print("  " + link)
+    drawing = qr_text(link)
+    if drawing:
+        print(drawing)
+    print("Anyone with this link can use the chat and start or stop runs. Use it only in a network you trust: the")
+    print("connection is not encrypted. For a new code, delete runs/.chats/access_code and start again.")
+    print("有这个链接的人都能使用对话、启动或停止运行。只在你信任的网络里使用：连接没有加密。")
+    print("要换一个新口令，删除 runs/.chats/access_code 后重新启动。\n")
+
+
+def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False) -> None:
+    """network: also accept other devices in the local network (phone, another computer), with an access code."""
     backend = backends.choose(backend)
     assistant = Assistant(root=root, backend=backend, runs=Runs(root))
+    code = access_code(root) if network else None
+    link = f"http://{network_address()}:{port}/?code={code}" if network else None
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(assistant))
+        server = ThreadingHTTPServer(("0.0.0.0" if network else "127.0.0.1", port),
+                                     make_handler(assistant, code, link))
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise
@@ -889,6 +1015,8 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True) -> Non
     url = f"http://localhost:{port}"
     print(f"MDAgent chat window: {url}  (language model backend: {backend})")
     print("Runs keep going when you close the page or stop this server (Ctrl+C).")
+    if network:
+        print_network_access(link)
     if open_browser:
         import webbrowser
         webbrowser.open(url)

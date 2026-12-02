@@ -68,26 +68,57 @@
   .where details { margin-top:6px; } .where summary { cursor:pointer; color:var(--accent); }
   .where ul { margin:4px 0 0; padding-left:18px; font-size:12px; }
   .where li span { color:var(--muted); }
+  #phone { display:none; background:transparent; color:var(--accent); border:1px solid var(--line); padding:6px 10px; }
+  #tabs { display:none; }
+  #access { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center;
+            justify-content:center; padding:16px; z-index:10; }
+  #access.on { display:flex; }
+  #access > div { background:var(--panel); border-radius:12px; padding:20px; max-width:380px; width:100%;
+                  font-size:14px; line-height:1.5; }
+  #access .qr { background:#fff; border-radius:8px; padding:8px; margin:12px auto; width:min(260px, 100%); }
+  #access .qr svg { display:block; width:100%; height:auto; }
+  #access code { display:block; word-break:break-all; font-size:12px; user-select:all; margin:8px 0; }
+  #access .note { color:var(--muted); font-size:12px; }
+  #access button { margin-top:12px; width:100%; }
+  /* Phones: one panel at a time, chosen with the tab bar at the bottom. */
+  @media (max-width: 760px) {
+    header { padding:8px 12px; gap:8px; }
+    header span { display:none; }
+    main { display:block; padding:0; height:auto; }
+    main > .panel { display:none; border-radius:0; border-left:0; border-right:0;
+                    height:calc(100vh - 102px); height:calc(100dvh - 102px); }
+    main > .panel.active { display:flex; }
+    #tabs { display:flex; position:fixed; left:0; right:0; bottom:0; height:52px; background:var(--panel);
+            border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+    #tabs button { flex:1; background:transparent; color:var(--muted); border-radius:0; font-size:15px; }
+    #tabs button.on { color:var(--accent); font-weight:600; }
+    #log { padding:12px; min-height:0; } #runs { padding:10px; }
+    .msg { max-width:92%; }
+    textarea { font-size:16px; height:48px; }   /* 16px: iPhones zoom into smaller text fields. */
+    button { padding:10px 14px; }
+    #phone { display:none !important; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>MDAgent</h1><span id="backend"></span>
+  <button id="phone"></button>
   <div id="lang" class="seg"><button data-lang="zh">中文</button><button data-lang="en">English</button></div>
 </header>
 <main>
-  <section class="panel">
+  <section class="panel" id="p-chats">
     <button id="new"></button>
     <div id="chats"></div>
   </section>
-  <section class="panel">
+  <section class="panel active" id="p-chat">
     <div id="log"></div>
     <form id="form">
       <textarea id="text"></textarea>
       <button id="send"></button>
     </form>
   </section>
-  <section class="panel">
+  <section class="panel" id="p-runs">
     <div class="runs-head">
       <h2 id="runs-title"></h2>
       <div id="scope" class="seg"><button data-all="0"></button><button data-all="1"></button></div>
@@ -95,6 +126,9 @@
     <div id="runs"></div>
   </section>
 </main>
+<nav id="tabs"><button data-panel="p-chats"></button><button data-panel="p-chat" class="on"></button><button data-panel="p-runs"></button></nav>
+<div id="access"><div><b id="access-title"></b><div class="qr" id="access-qr"></div><code id="access-link"></code>
+  <div class="note" id="access-note"></div><button id="access-close"></button></div></div>
 <script>
 const UI = {
   zh: {
@@ -107,6 +141,10 @@ const UI = {
     zip: "全部下载（zip）", files: n => `文件列表（${n} 个）`, noFiles: "还没有轨迹文件。",
     buttons: {start: "开始运行", stop: "停止运行", resume: "继续运行"},
     states: {running: "运行中", finished: "已完成", stopped: "已停止", failed: "出错"},
+    shortPlaceholder: "告诉我要模拟什么…", tabs: ["对话", "聊天", "运行"], phone: "在手机上打开", close: "关闭",
+    accessTitle: "用手机扫码，或在同一网络的其他电脑上打开这个链接：",
+    accessNote: "有这个链接的人都能使用对话、启动或停止运行。只在你信任的网络里使用：连接没有加密。",
+    noQr: "（没有安装 qrcode，不能显示二维码。运行 python -m pip install qrcode 后重启。）",
     welcome: "你好。告诉我要模拟什么，例如：“用 Amber，看 181L 里苯周围的口袋，开发测试”。也可以问某个运行的进度，或者让我停止、继续某个运行。每个对话有自己的记录和运行列表；不同的案例可以用不同的对话。运行在后台进行，关掉这个网页也不会停。",
   },
   en: {
@@ -119,6 +157,10 @@ const UI = {
     zip: "Download all (zip)", files: n => `File list (${n})`, noFiles: "No trajectory files yet.",
     buttons: {start: "Start run", stop: "Stop run", resume: "Continue run"},
     states: {running: "running", finished: "finished", stopped: "stopped", failed: "failed"},
+    shortPlaceholder: "Tell me what to simulate…", tabs: ["Chats", "Chat", "Runs"], phone: "Open on phone", close: "Close",
+    accessTitle: "Scan with your phone, or open this link on another computer in the same network:",
+    accessNote: "Anyone with this link can use the chat and start or stop runs. Use it only in a network you trust: the connection is not encrypted.",
+    noQr: "(The qrcode package is missing, so no QR code. Run python -m pip install qrcode and restart.)",
     welcome: "Hello. Tell me what to simulate, for example: “use Amber, look at the pocket around benzene in 181L, development test”. You can also ask how a run is going, or ask me to stop or continue a run. Each chat has its own history and run list; use a separate chat for each case. Runs go on in the background, also when you close this page.",
   },
 };
@@ -138,13 +180,16 @@ async function post(url, data) {
 
 function applyLanguage() {
   document.documentElement.lang = lang;
-  text.placeholder = L().placeholder;
+  text.placeholder = matchMedia("(max-width: 760px)").matches ? L().shortPlaceholder : L().placeholder;
   document.getElementById("send").textContent = L().send;
   document.getElementById("new").textContent = L().newChat;
   document.getElementById("runs-title").textContent = L().runsTitle;
   document.querySelector('#scope [data-all="0"]').textContent = L().thisChat;
   document.querySelector('#scope [data-all="1"]').textContent = L().all;
   document.getElementById("backend").textContent = backendName ? L().backend + backendName : "";
+  document.querySelectorAll("#tabs button").forEach((b, i) => b.textContent = L().tabs[i]);
+  document.getElementById("phone").textContent = "📱 " + L().phone;
+  document.getElementById("access-close").textContent = L().close;
   for (const b of document.querySelectorAll("#lang button")) b.classList.toggle("on", b.dataset.lang === lang);
   for (const b of document.querySelectorAll("#scope button")) b.classList.toggle("on", b.dataset.all === showAll);
   renderLog(); refreshChats(); refreshRuns();
@@ -153,6 +198,25 @@ for (const b of document.querySelectorAll("#lang button"))
   b.onclick = () => { lang = b.dataset.lang; store("mdagent-lang", lang); applyLanguage(); };
 for (const b of document.querySelectorAll("#scope button"))
   b.onclick = () => { showAll = b.dataset.all; store("mdagent-all", showAll); applyLanguage(); };
+
+function showPanel(id) {
+  for (const p of document.querySelectorAll("main > .panel")) p.classList.toggle("active", p.id === id);
+  for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.panel === id);
+  if (id === "p-chat") log.scrollTop = log.scrollHeight;
+}
+for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showPanel(b.dataset.panel);
+
+let access = null;
+document.getElementById("phone").onclick = () => {
+  if (!access) return;
+  document.getElementById("access-title").textContent = L().accessTitle;
+  document.getElementById("access-qr").innerHTML = access.qr || "";
+  document.getElementById("access-qr").style.display = access.qr ? "" : "none";
+  document.getElementById("access-link").textContent = access.link;
+  document.getElementById("access-note").textContent = L().accessNote + (access.qr ? "" : " " + L().noQr);
+  document.getElementById("access").classList.add("on");
+};
+document.getElementById("access-close").onclick = () => document.getElementById("access").classList.remove("on");
 
 function renderLog() {
   log.innerHTML = "";
@@ -198,7 +262,7 @@ async function openChat(id) {
   }
   renderLog(); refreshChats(); refreshRuns();
 }
-document.getElementById("new").onclick = () => openChat(null);
+document.getElementById("new").onclick = () => { openChat(null); showPanel("p-chat"); };
 
 async function refreshChats() {
   let chats = [];
@@ -213,7 +277,7 @@ async function refreshChats() {
     d.className = "chat" + (c.id === chatId ? " on" : "");
     d.innerHTML = `${escapeHtml(c.title || L().untitled)}<small>${L().runsCount(c.runs.length)}</small>`;
     d.title = c.title;
-    d.onclick = () => openChat(c.id);
+    d.onclick = () => { openChat(c.id); showPanel("p-chat"); };
     box.appendChild(d);
   }
 }
@@ -290,6 +354,10 @@ text.addEventListener("keydown", (e) => {
 (async () => {
   const h = await (await fetch("/api/history")).json();
   backendName = h.backend;
+  try {
+    access = await (await fetch("/api/access")).json();
+    if (access.open) document.getElementById("phone").style.display = "inline-block";
+  } catch (e) {}
   applyLanguage();
   await openChat(chatId);
   setInterval(refreshRuns, 10000);

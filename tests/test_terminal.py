@@ -74,7 +74,7 @@ def test_start_asks_and_remembers_the_choices(project, monkeypatch):
     # English, the second backend (codex), terminal; then leave at once.
     assert start(project, read=_scripted(["2", "2", "2", "/quit"]), out=out.append) == 0
     assert json.loads((project / "runs" / ".chats" / "start.json").read_text()) == \
-        {"lang": "en", "backend": "codex", "ui": "terminal"}
+        {"lang": "en", "backend": "codex", "ui": "terminal", "network": False}
     assert any("language model: ChatGPT" in line for line in out)
     out.clear()
     # Next time Enter keeps the saved choices.
@@ -210,3 +210,20 @@ def test_login_problem_reads_the_status_commands(monkeypatch):
     assert backends.login_problem("codex", runner(1)) == "codex login --device-auth"
     assert seen[0] == ["claude", "auth", "status"] and seen[-1] == ["codex", "login", "status"]
     assert backends.login_problem("api") is None
+
+
+def test_start_asks_whether_other_devices_may_open_the_page(project, monkeypatch):
+    from mdagent import chat
+
+    monkeypatch.setattr(backends, "available", lambda: ["claude"])
+    seen = {}
+    monkeypatch.setattr(chat, "serve", lambda root, backend, port, open_browser, network: seen.update(network=network))
+    # Chinese, web page, also other devices.
+    assert start(project, read=_scripted(["1", "1", "2"]), out=lambda s: None) == 0
+    assert seen["network"] is True
+    assert json.loads((project / "runs" / ".chats" / "start.json").read_text())["network"] is True
+    # Next time Enter keeps it; --network on the command line skips the question.
+    start(project, read=_scripted(["", "", ""]), out=lambda s: None)
+    assert seen["network"] is True
+    start(project, ui="web", lang="zh", network=False, read=_scripted([]), out=lambda s: None)
+    assert seen["network"] is False

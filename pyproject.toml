@@ -8,7 +8,7 @@ version = "0.1.0b3"
 description = "MD agent that finds and fixes poorly sampled side chains in a target region"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["openmm>=8.2", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5"]
+dependencies = ["openmm>=8.2", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5", "qrcode"]
 
 [project.optional-dependencies]
 test = ["pytest"]
