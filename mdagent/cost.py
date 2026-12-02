@@ -117,7 +117,9 @@ def of_run(state, model: CostModel | None = None) -> Cost:
     n = int(d.get("n_replicas", 0) or 0)
     notes = d.get("notes") or {}
     rounds = RoundLog(notes.get("rounds", []))
-    plain = of([ns] * n, model or CostModel.from_run(d), looks=len(d.get("rounds_ns", [])),
+    # Replicas that ran at the same time on several GPUs (agent.run_parallel) shorten the wait, not the compute.
+    n_gpus = max([int(r.get("n_gpus", 1) or 1) for r in notes.get("rounds", [])] or [1])
+    plain = of([ns] * n, model or CostModel.from_run(d, n_parallel=n_gpus), looks=len(d.get("rounds_ns", [])),
                measured_seconds=rounds.seconds)
     es = (d.get("enhanced") or {}).get("outcome") or {}
     if es.get("ns_per_replica"):

@@ -114,6 +114,9 @@ class RunPlan(BaseModel):
                                                       "is not 'stability' (stability runs always get them).")
     temperature_k: Optional[float] = Field(None, description="Simulation temperature in K, only if the user asks for "
                                                              "a temperature other than the default. Default 300.")
+    gpus: Optional[str] = Field(None, description="Only if the user names GPUs: '0,2' (these GPUs, replicas in "
+                                                  "parallel) or '1' (one GPU, replicas one after another). "
+                                                  "Default: all GPUs.")
     cation: Optional[Literal["Na+", "K+"]] = Field(None, description="Default Na+. The anion is Cl-.")
     box_shape: Optional[Literal["cube", "dodecahedron", "octahedron"]] = Field(None, description="Default cube.")
     padding_nm: Optional[float] = Field(None, description="Protein to box face distance in nm. Default 1.0.")
@@ -255,7 +258,7 @@ FLAGS = [  # RunPlan field -> command line option
     ("allocation", "--allocation"), ("budget_ns", "--budget-ns"), ("max_replicas", "--max-replicas"),
     ("basins", "--basins"), ("rate_rel_error", "--rate-rel-error"), ("fes_error_kcal", "--fes-error-kcal"),
     ("chains", "--chains"), ("uniprot", "--uniprot"), ("termini", "--termini"),
-    ("start_conformation", "--start-conformation"),
+    ("start_conformation", "--start-conformation"), ("gpus", "--gpus"),
 ]
 SWITCHES = [("check_protonation", "--check-protonation"), ("no_enhanced_sampling", "--no-enhanced-sampling"),
             ("keep_tags", "--keep-tags"), ("accept_problems", "--accept-problems"), ("cluster", "--cluster")]
@@ -267,6 +270,10 @@ def to_argv(plan: RunPlan, pdb: str | None, out: str, prmtop: str | None = None,
 
     Input is either a PDB file, or a prepared Amber system (prmtop and inpcrd).
     """
+    if plan.gpus:
+        from .devices import parse
+
+        plan = plan.model_copy(update={"gpus": parse(plan.gpus)})   # A clear error before anything starts.
     if plan.sequence:
         from .peptide import parse_sequence
 

@@ -32,12 +32,14 @@ Files:
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from .diagnose import ResidueReport, diagnose_trajectories, fixed_chi1_residues, format_report, load_run
+from . import devices
 from .adaptive import AdaptiveSettings, choose_starts
 from .messages import post
 from .simulate import MDSettings, SystemFiles, load_inputs, part_path, run_segment
@@ -392,35 +394,109 @@ def run_loop(
         adaptive = state.sampling == "adaptive"
         full_ps = AdaptiveSettings.from_dict(state.adaptive).full_interval_ps if adaptive else None
         starts = _adaptive_starts(run_dir, state, part, log) if adaptive and part > 0 else None
-        for i in range(state.n_replicas):
-            if not adaptive:
-                for p in range(part):  # A replica added later (policy: add_replicas) first catches up.
-                    if not part_path(run_dir, i, p, ".state.xml").exists():
-                        log(f"replica {i}: catching up with round {p + 1} ({state.rounds_ns[p]:g} ns).")
-                        run_segment(files, run_dir, i, p, state.base_seed + 1000 * p + i, state.rounds_ns[p],
-                                    state.md, log)
-            if part_path(run_dir, i, part, ".state.xml").exists():
-                log(f"replica {i}: round {part + 1} is already complete.")
-                continue
-            seed = state.base_seed + 1000 * part + i
-            start = None
-            if starts:
-                r, p, frame = starts[i]
-                start = (part_path(run_dir, r, p, ".full.dcd"), frame)
-            run_segment(files, run_dir, i, part, seed, next_ns, state.md, log,
-                        start_frame=start, full_interval_ps=full_ps)
+        jobs = round_jobs(run_dir, state, part, next_ns, starts, full_ps, log)
+        gpus = devices.parallel_gpus(state.md.gpus, state.md.platform) if len(jobs) > 1 else []
+        if gpus:
+            run_parallel(run_dir, state.md, jobs, gpus, log)
+        else:
+            for job in jobs:
+                for seg in job["segments"]:
+                    start = (Path(seg["start"][0]), seg["start"][1]) if seg["start"] else None
+                    run_segment(files, run_dir, job["replica"], seg["part"], seg["seed"], seg["ns"], state.md, log,
+                                start_frame=start, full_interval_ps=seg["full_interval_ps"])
         state.rounds_ns.append(next_ns)
         state.pending_round_ns = 0.0
         # Measured cost of this round, so the cost model can be checked against the clock (cost.py).
         state.notes.setdefault("rounds", []).append(
             {"ns": round(next_ns, 6), "n_replicas": state.n_replicas,
-             "seconds": round(time.time() - round_started, 1)})
+             "seconds": round(time.time() - round_started, 1), "n_gpus": max(1, min(len(gpus), len(jobs)))})
         state.save(run_dir)
 
         reports, decisions, next_ns = _diagnose_and_decide(run_dir, state)
         log("\n" + format_report(reports) + "\n")
         log(_record(run_dir, state, reports, decisions, next_ns))
     return decisions
+
+
+def round_jobs(run_dir: Path, state: RunState, part: int, ns: float, starts, full_ps, log) -> list[dict]:
+    """What each replica still has to run in round `part`: a replica added later (policy: add_replicas) first
+    catches up with the earlier rounds. Finished segments (.state.xml on disk) are left out, so a stopped round
+    continues where it was. One job per replica; the segments of one job run in order."""
+    jobs = []
+    for i in range(state.n_replicas):
+        segments = []
+        if state.sampling != "adaptive":
+            for p in range(part):
+                if not part_path(run_dir, i, p, ".state.xml").exists():
+                    log(f"replica {i}: catching up with round {p + 1} ({state.rounds_ns[p]:g} ns).")
+                    segments.append({"part": p, "seed": state.base_seed + 1000 * p + i, "ns": state.rounds_ns[p],
+                                     "start": None, "full_interval_ps": None})
+        if part_path(run_dir, i, part, ".state.xml").exists():
+            log(f"replica {i}: round {part + 1} is already complete.")
+        else:
+            start = None
+            if starts:
+                r, p, frame = starts[i]
+                start = [str(part_path(run_dir, r, p, ".full.dcd")), int(frame)]
+            segments.append({"part": part, "seed": state.base_seed + 1000 * part + i, "ns": ns,
+                             "start": start, "full_interval_ps": full_ps})
+        if segments:
+            jobs.append({"run_dir": str(run_dir), "replica": i, "segments": segments})
+    return jobs
+
+
+def run_parallel(run_dir: Path, md: MDSettings, jobs: list[dict], gpus: list[str], log,
+                 command: list[str] | None = None) -> None:
+    """Run the replica jobs at the same time, one process per GPU (worker.py). When there are more jobs than
+    GPUs, the next job starts on the first GPU that is free. The workers stay in the run's process group, so
+    stopping the run stops them too. Raises RuntimeError when a worker fails, after the others have finished
+    (their finished segments are kept, and `resume` runs only what is missing)."""
+    import queue
+    import subprocess
+    import sys
+    import threading
+
+    command = command or [sys.executable, "-m", "mdagent.worker"]
+    settings = dict(md.__dict__, platform="CUDA")
+    job_dir = run_dir / "workers"
+    job_dir.mkdir(exist_ok=True)
+    log(f"Running {len(jobs)} replicas on {min(len(gpus), len(jobs))} GPUs at the same time (GPUs {','.join(gpus)}).")
+    free: queue.Queue = queue.Queue()
+    for g in gpus:
+        free.put(g)
+    lock = threading.Lock()
+    failed: list[str] = []
+
+    def one(job: dict) -> None:
+        gpu = free.get()
+        try:
+            i = job["replica"]
+            path = job_dir / f"replica_{i}.json"
+            path.write_text(json.dumps(dict(job, md=settings)))
+            env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, PYTHONUNBUFFERED="1")
+            with lock:
+                log(f"replica {i}: started on GPU {gpu}.")
+            proc = subprocess.Popen(command + [str(path)], env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+            tail: list[str] = []
+            for line in proc.stdout:
+                line = line.rstrip("\n")
+                tail = (tail + [line])[-20:]
+                with lock:
+                    log(f"[GPU {gpu}] {line}")
+            if proc.wait() != 0:
+                with lock:
+                    failed.append(f"replica {i} on GPU {gpu} (exit code {proc.returncode}): " + " | ".join(tail[-3:]))
+        finally:
+            free.put(gpu)
+
+    threads = [threading.Thread(target=one, args=(job,), daemon=True) for job in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if failed:
+        raise RuntimeError("A replica failed on its GPU; the finished replicas are kept. " + "; ".join(failed))
 
 
 def _adaptive_starts(run_dir: Path, state: RunState, part: int, log) -> list[list[int]]:

@@ -99,6 +99,7 @@ def test_added_replicas_catch_up_before_the_next_round(tmp_path, monkeypatch):
         calls.append((i, part))
         (run_dir / f"replica_{i}_part{part:03d}.state.xml").write_text("x")
     monkeypatch.setattr(agent, "run_segment", fake_segment)
+    monkeypatch.setattr(agent.devices, "parallel_gpus", lambda *a: [])   # One GPU: one after another.
     rounds = iter([2, 0])  # After round 1 the policy adds 2 replicas (3 -> 5); after round 2 it stops.
 
     def fake_decide(run_dir, state):

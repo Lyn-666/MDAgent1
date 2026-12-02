@@ -558,7 +558,7 @@ def cmd_run(args) -> int:
         n_replicas=args.replicas,
         base_seed=args.seed,
         md=MDSettings(save_interval_ps=args.save_ps, platform=args.platform, equilibration_ps=args.equil_ps,
-                      temperature_k=args.temperature),
+                      temperature_k=args.temperature, gpus=args.gpus),
         loop=loop,
         setup=asdict(setup) if setup else {"amber": [str(args.prmtop), str(args.inpcrd)]},
         sampling=args.sampling,
@@ -650,6 +650,8 @@ def cmd_resume(args) -> int:
             state.notes.pop(key, None)
     if args.platform is not None:
         state.md.platform = args.platform
+    if args.gpus is not None:
+        state.md.gpus = args.gpus
     if args.enhanced_sampling is not None:
         state.enhanced["enabled"] = args.enhanced_sampling
         state.enhanced["requested"] = bool(args.enhanced_sampling)  # The user asked for it (guided mode).
@@ -726,6 +728,15 @@ def _record_how_the_run_ends() -> None:
         faulthandler.register(signal.SIGTERM, chain=True)
     except (OSError, ValueError, AttributeError):
         pass  # stderr is not a real file (for example inside a test); nothing to write the stack to.
+
+
+def _gpus(value: str) -> str:
+    from .devices import parse
+
+    try:
+        return parse(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -863,6 +874,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--setup-only", action="store_true",
                    help="Build the system and stop. Start MD later with 'resume'.")
     r.add_argument("--platform", default=None, help="OpenMM platform: CUDA, OpenCL or CPU.")
+    r.add_argument("--gpus", default="auto", type=_gpus,
+                   help="GPUs for running the replicas of a round at the same time: auto (all visible NVIDIA GPUs), "
+                        "a list such as 0,2, or 1 (one GPU, replicas one after another). Default: auto.")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--mode", default="auto", choices=["auto", "guided"],
                    help="auto (default): MDAgent chooses when to switch methods and when to stop. guided: run "
@@ -910,6 +924,7 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--replicas", type=int, default=None,
                    help="New number of plain MD replicas (more than now). New replicas first catch up.")
     u.add_argument("--platform", default=None)
+    u.add_argument("--gpus", default=None, type=_gpus, help="Change the GPUs for parallel replicas (see run --gpus).")
     u.add_argument("--enhanced-ns", type=float, default=None,
                    help="New length of each enhanced sampling replica (ns). A larger value continues it.")
     es = u.add_mutually_exclusive_group()

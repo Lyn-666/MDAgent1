@@ -37,6 +37,7 @@ class MDSettings:
     pressure_bar: float = 1.0
     save_interval_ps: float = 5.0
     platform: str | None = None  # None lets OpenMM pick the fastest one.
+    gpus: str = "auto"  # GPUs for parallel replicas: "auto", "1" (off) or "0,2" (devices.py).
 
 
 class ProteinDCDReporter:

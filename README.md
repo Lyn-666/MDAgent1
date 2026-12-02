@@ -224,6 +224,7 @@ Importantly, MDAgent distinguishes between obtaining a sufficiently supported re
 - Ligands are removed during default system preparation. Ligand-defined residue selections can be used to identify regions of interest, but simulations that retain ligands require a preparameterized system.
 - To simulate a ligand-containing system, provide prepared Amber topology and coordinate files (`.prmtop` and `.inpcrd`).
 - Actual simulation throughput depends on system size, hardware, and simulation settings.
+- On a computer with several NVIDIA GPUs, the replicas of each round run at the same time, one per GPU. The total compute stays the same, but you wait about as many times less as there are GPUs. Nothing needs to be set. To use only some GPUs, say so in the chat (for example "use GPUs 0 and 2") or add `--gpus 0,2`; `--gpus 1` runs the replicas one after another on one GPU.
 
 ## Results and Reproducibility
 
