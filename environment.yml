@@ -1,7 +1,6 @@
-# Install with: bash scripts/install.sh. It checks the NVIDIA driver and keeps these two pins (combination A) or,
-# for a driver that supports only CUDA 12.6 to 12.8, replaces them with cuda-version 12.6/12.8 + openmm 8.4.0
-# (combination B). CUDA 12.9 runs on every driver that supports CUDA 12.9 or newer (all CUDA 13 drivers too) and
-# supports GPUs from Maxwell to Blackwell. MDAgent needs OpenMM 8.3 or newer (DCDReporter atomSubset).
+# Install with: bash scripts/install.sh. It reads the NVIDIA driver and keeps these two pins (combination A, driver
+# supports CUDA 12.9 or newer) or replaces them: B, CUDA 12.6 to 12.8 -> cuda-version 12.6/12.8 + openmm 8.4.0;
+# C, CUDA 11.8 to 12.5 -> cuda-version 11.8 + openmm 8.2.0. MDAgent needs OpenMM 8.2 or newer (pdbfixer 1.12).
 name: mdagent
 channels:
   - conda-forge

@@ -12,7 +12,7 @@ This test asks three questions:
 
 **You need:**
 
-- a Linux computer with an NVIDIA GPU and conda. The NVIDIA driver must support CUDA 12.6 or newer: `nvidia-smi` shows "CUDA Version: 12.6" or higher in its top line (driver 560 or newer). Step 1 checks this for you;
+- a Linux computer with an NVIDIA GPU and conda. The NVIDIA driver must support CUDA 11.8 or newer: `nvidia-smi` shows "CUDA Version: 11.8" or higher in its top line (driver 520 or newer, released from October 2022). Step 1 checks this for you;
 - a Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan). You do not need to install anything for it yourself: the install script in step 1 installs Claude Code or Codex and helps you log in;
 - a GitHub account. Send your username to the person who invited you. You need it to accept the invitation and to send feedback.
 
@@ -57,7 +57,7 @@ This only looks and installs nothing. It shows your GPUs and which CUDA version 
 bash scripts/install.sh && conda activate mdagent
 ```
 
-It reads your NVIDIA driver, installs one of two fixed and tested combinations (CUDA 12.9 + OpenMM 8.6.1, or for drivers 560 to 574: CUDA 12.6/12.8 + OpenMM 8.4.0), and checks at the end that OpenMM really runs on the GPU. Please mention which combination you got when you send feedback.
+It reads your NVIDIA driver, installs one of three fixed and tested combinations (A: CUDA 12.9 + OpenMM 8.6.1; B, drivers 560 to 574: CUDA 12.6/12.8 + OpenMM 8.4.0; C, drivers 520 to 559: CUDA 11.8 + OpenMM 8.2.0), and checks at the end that OpenMM really runs on the GPU. Please mention which combination you got when you send feedback.
 
 At the end it asks whether you use Claude or ChatGPT, installs that program (Claude Code or Codex) into the environment, and starts the login. On a server without a browser, the login shows a link: open it in a browser on your own computer or phone, sign in, and paste the code back into the terminal if you are asked for one.
 
@@ -160,7 +160,7 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 ## Troubleshooting
 
 - **"is not logged in"** when you run `mdagent start`: run the command it shows (`claude auth login` or `codex login --device-auth`) after `conda activate mdagent`, then start again. To install the other program later, run `bash scripts/install.sh` again and choose it.
-- **CUDA does not work** (for example `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, or the CUDA line of `python -m openmm.testInstallation` fails): in the MDAgent1 folder, run `bash scripts/install.sh` again. It reads the CUDA version of your NVIDIA driver (`nvidia-smi`) and installs matching CUDA components into the existing environment. If it says your driver is too old, update the NVIDIA driver and run it once more.
+- **CUDA does not work** (for example `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, or the CUDA line of `python -m openmm.testInstallation` fails): in the MDAgent1 folder, run `bash scripts/install.sh` again. It reads the CUDA version of your NVIDIA driver (`nvidia-smi`) and installs matching CUDA components into the existing environment. If it says your driver is too old, update the NVIDIA driver and run it once more. If it says it could not change the existing environment, run `MDAGENT_FRESH=1 bash scripts/install.sh` (this deletes and recreates only the conda environment; your runs stay).
 - **`No module named 'mdagent'`:** reinstall in the current folder with `python -m pip install -e .`.
 - **conda hangs at "Collecting package metadata":** add `--solver=libmamba`.
 - **Random segmentation faults:** some CPU cores may be unstable. `python scripts/find_bad_cores.py` finds them and prints a `taskset` command that avoids them.

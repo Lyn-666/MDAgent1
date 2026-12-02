@@ -39,6 +39,46 @@ class MDSettings:
     platform: str | None = None  # None lets OpenMM pick the fastest one.
 
 
+class ProteinDCDReporter:
+    """Writes only the given atoms (the protein) to a DCD file.
+
+    The same file as OpenMM's DCDReporter(atomSubset=...), which exists only from OpenMM 8.3. This class also
+    works on OpenMM 8.2, the last version built for CUDA 11.8 and CUDA 12.0 to 12.5, so that older NVIDIA
+    drivers can run MDAgent (see scripts/install.sh).
+    """
+
+    def __init__(self, file, report_interval: int, atom_subset):
+        self._interval = report_interval
+        self._subset = list(atom_subset)
+        self._out = open(file, "wb")
+        self._dcd = None
+
+    def describeNextReport(self, simulation):  # noqa: N802 (OpenMM reporter interface)
+        steps = self._interval - simulation.currentStep % self._interval
+        return {"steps": steps, "periodic": None, "include": ["positions"]}
+
+    def report(self, simulation, state):
+        if self._dcd is None:
+            topology = app.Topology()
+            topology.setPeriodicBoxVectors(simulation.topology.getPeriodicBoxVectors())
+            atoms = list(simulation.topology.atoms())
+            residue = topology.addResidue("", topology.addChain())
+            for i in self._subset:
+                topology.addAtom(atoms[i].name, atoms[i].element, residue)
+            self._dcd = app.DCDFile(self._out, topology, simulation.integrator.getStepSize(),
+                                    self._interval, self._interval)
+        positions = state.getPositions(asNumpy=True)[self._subset]
+        self._dcd.writeModel(positions, periodicBoxVectors=state.getPeriodicBoxVectors())
+        self._out.flush()
+
+    def close(self):
+        if not self._out.closed:
+            self._out.close()
+
+    def __del__(self):
+        self.close()
+
+
 @dataclass
 class SystemFiles:
     """The system as stored on disk, so that a run can resume in a new process."""
@@ -209,9 +249,8 @@ def run_segment(
 
     log(f"replica {replica}: part {part} runs on {sim.context.getPlatform().getName()}.")
     interval = round(s.save_interval_ps * steps_per_ps)
-    sim.reporters.append(app.DCDReporter(
-        str(part_path(out_dir, replica, part, ".dcd")), interval,
-        atomSubset=protein_atom_indices(files.topology)))
+    sim.reporters.append(ProteinDCDReporter(
+        str(part_path(out_dir, replica, part, ".dcd")), interval, protein_atom_indices(files.topology)))
     if full_interval_ps:
         sim.reporters.append(app.DCDReporter(
             str(part_path(out_dir, replica, part, ".full.dcd")), round(full_interval_ps * steps_per_ps)))

@@ -42,10 +42,23 @@ class ForceFieldPreset:
     dispersion_correction: bool  # Long-range correction for Lennard-Jones.
 
 
+def _charmm36m_files() -> tuple[str, ...]:
+    """OpenMM's CHARMM36m files (OpenMM 8.3 and newer), or MDAgent's protein-only copy of them.
+
+    OpenMM 8.2 (combination C of scripts/install.sh, for older NVIDIA drivers) does not have charmm36_2024.xml and
+    runs out of memory reading it. mdagent/data holds a protein-only subset (scripts/trim_charmm36m.py) and the
+    water and ion file, with unchanged parameters; tests/test_charmm_trim.py checks that both give the same system.
+    """
+    if (Path(app.__file__).parent / "data" / "charmm36_2024.xml").exists():
+        return ("charmm36_2024.xml", "charmm36_2024/water.xml")
+    data = Path(__file__).parent / "data"
+    return (str(data / "charmm36m_protein.xml"), str(data / "charmm36m_water.xml"))
+
+
 FORCEFIELDS = {
     "charmm36m": ForceFieldPreset(
         "CHARMM36m protein + CHARMM TIP3P water (July 2024 CHARMM release)",
-        ("charmm36_2024.xml", "charmm36_2024/water.xml"),
+        _charmm36m_files(),
         "tip3p", cutoff_nm=1.2, switch_nm=1.0, dispersion_correction=False),
     "amber14": ForceFieldPreset(
         "Amber ff14SB protein + TIP3P water",
@@ -302,6 +315,9 @@ def build_system(
     preset = FORCEFIELDS[opts.forcefield]
     target_set = set(target or [])
     notes: list[str] = [f"Force field: {preset.description}."]
+    if any(f.endswith("charmm36m_protein.xml") for f in preset.files):
+        notes.append("This OpenMM version has no charmm36_2024.xml, so MDAgent uses its own protein-only copy of it "
+                     "(same parameters).")
     warnings: list[str] = []
 
     fixer = PDBFixer(filename=str(pdb_path))

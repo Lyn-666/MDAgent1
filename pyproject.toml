@@ -8,7 +8,7 @@ version = "0.1.0b2"
 description = "MD agent that finds and fixes poorly sampled side chains in a target region"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["openmm>=8.1", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5"]
+dependencies = ["openmm>=8.2", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5"]
 
 [project.optional-dependencies]
 test = ["pytest"]
@@ -23,7 +23,7 @@ mdagent = "mdagent.cli:main"
 packages = ["mdagent"]
 
 [tool.setuptools.package-data]
-mdagent = ["chat_page.html"]
+mdagent = ["chat_page.html", "data/*.xml"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs a short MD simulation (about one minute on CPU)"]

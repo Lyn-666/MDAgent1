@@ -41,7 +41,7 @@ import openmm
 from openmm import app
 
 from .build import protein_atom_indices
-from .simulate import MDSettings, SystemFiles, make_simulation
+from .simulate import MDSettings, ProteinDCDReporter, SystemFiles, make_simulation
 
 KB_KJ = 0.0083144626  # Boltzmann constant in kJ/(mol K)
 ResidueKey = tuple[str, int]
@@ -223,9 +223,9 @@ def run_replica(
         # One trajectory file per chunk. If a chunk is stopped halfway, running it
         # again overwrites its file.
         chunk_index = round(progress["ns_done"] / s.chunk_ns)
-        sim.reporters = [app.DCDReporter(
+        sim.reporters = [ProteinDCDReporter(
             str(p["dir"] / f"replica_{replica}_chunk{chunk_index:03d}.dcd"), frame_interval,
-            atomSubset=protein_atom_indices(files.topology))]
+            protein_atom_indices(files.topology))]
         report_every = max(1, round(0.1 * 1000 / s.pace_ps))  # Report progress every 0.1 ns.
         for k in range(1, n_pace + 1):
             sim.step(pace)

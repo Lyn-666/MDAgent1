@@ -4,27 +4,30 @@
 #   bash scripts/install.sh           install, or repair an existing install
 #   bash scripts/install.sh --check   only report what this computer supports and what would be installed
 #
-# Everyone gets one of two fixed combinations (the user's decision, 2026-11-25), so results are reproducible and
-# problems are easy to trace:
+# Everyone gets one of three fixed combinations (the user's decisions, 2026-11-25 and 2026-12-02), so results are
+# reproducible and problems are easy to trace:
 #   A. driver supports CUDA 12.9 or newer (all CUDA 13 drivers too):  cuda-version 12.9 + OpenMM 8.6.1
 #   B. driver supports CUDA 12.6 to 12.8:                              cuda-version 12.6 or 12.8 + OpenMM 8.4.0
-#   below 12.6: the driver must be updated.
-# Why fixed CUDA 12 and not the newest: a driver runs every CUDA version up to the one it reports, but not newer
-# ones; CUDA 12.9 runs on all newer drivers, and unlike CUDA 13 it still supports GPUs from Maxwell (2014) to
-# Blackwell (RTX 50). Left alone, conda only checks the major version and installs parts newer than the driver
-# (for example 13.5 on a 13.3 driver), and OpenMM then fails with CUDA_ERROR_UNSUPPORTED_PTX_VERSION.
+#   C. driver supports CUDA 11.8 to 12.5:                              cuda-version 11.8 + OpenMM 8.2.0
+#   below 11.8 (driver older than 520, from before October 2022): the driver must be updated.
+# Why fixed versions and not the newest: a driver runs every CUDA version up to the one it reports, but not newer
+# ones. Left alone, conda only checks the major version and installs parts newer than the driver (for example 13.5
+# on a 13.3 driver), and OpenMM then fails with CUDA_ERROR_UNSUPPORTED_PTX_VERSION. CUDA 12.9 (A) runs on all newer
+# drivers and, unlike CUDA 13, still supports GPUs from Maxwell (2014) to Blackwell (RTX 50). OpenMM 8.2 (C) is the
+# last OpenMM built for CUDA 11.8; Blackwell GPUs need driver 570 or newer anyway, so they always get A or B.
 # If the environment exists, it is repaired in place; otherwise it is created from environment.yml.
 # Last, the language model for the chat: Claude Code (claude) or Codex (codex), installed into the environment with
 # its own Node.js (no admin rights, no PATH changes) unless already on this computer, and logged in. Login works
 # without a browser on this computer: it shows a link to open on any computer or phone.
 # Options (environment variables): MDAGENT_ENV (default mdagent); MDAGENT_LLM = claude, codex, both or none
-# (otherwise the script asks).
+# (otherwise the script asks); MDAGENT_FRESH=1 deletes the environment and creates it again (needed when a repair in
+# place fails, for example from CUDA 12 to CUDA 11.8 parts; runs and structures are not inside the environment).
 set -euo pipefail
 
 ENV_NAME="${MDAGENT_ENV:-mdagent}"
-MIN_CUDA="12.6"           # combination B needs at least this
 A_CUDA="12.9"; A_OPENMM="8.6.1"
-B_OPENMM="8.4.0"
+B_CUDA="12.6"; B_OPENMM="8.4.0"      # B_CUDA: the lowest driver CUDA version for combination B
+C_CUDA="11.8"; C_OPENMM="8.2.0"      # also the lowest driver CUDA version MDAgent supports
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
 cd "$(dirname "$0")/.."
@@ -65,23 +68,32 @@ if [ -z "$cuda" ]; then
     say "No NVIDIA driver found (nvidia-smi is missing or failed)."
     echo "MDAgent installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) without a GPU. That is fine for short tests"
     echo "on the CPU, but real runs need an NVIDIA GPU with its driver."
-elif ! version_ge "$cuda" "$MIN_CUDA"; then
-    say "The NVIDIA driver supports CUDA $cuda, but MDAgent needs a driver that supports CUDA $MIN_CUDA or newer."
-    echo "Please update the NVIDIA driver (driver 575 or newer supports CUDA 12.9), reboot, and run this script again."
-    echo "Without the update OpenMM cannot use this GPU with CUDA."
-    exit 1
 elif [ -n "$cc_min" ] && ! version_ge "$cc_min" "5.0"; then
+    # Kepler and older (compute capability below 5.0): their last drivers support at most CUDA 11.4.
     use_cuda=0
-    say "This GPU (compute capability $cc_min) is older than CUDA 12 supports, so OpenMM cannot use it with CUDA."
-    echo "MDAgent installs combination A and will try the OpenCL platform instead (slower)."
+    cuda_pin="cuda-version=$C_CUDA"; openmm_pin="openmm=$C_OPENMM"
+    export CONDA_OVERRIDE_CUDA="$C_CUDA"     # let conda install the CUDA parts; they are not used
+    say "This GPU (compute capability $cc_min) is too old for OpenMM with CUDA."
+    echo "MDAgent installs combination C (CUDA $C_CUDA, OpenMM $C_OPENMM) and will try the OpenCL platform instead"
+    echo "(slower). For real runs, use a newer NVIDIA GPU (2014 or later)."
+elif ! version_ge "$cuda" "$C_CUDA"; then
+    say "The NVIDIA driver supports CUDA $cuda, but MDAgent needs a driver that supports CUDA $C_CUDA or newer."
+    echo "Please update the NVIDIA driver (driver 520 or newer supports CUDA $C_CUDA; 575 or newer supports"
+    echo "CUDA $A_CUDA), reboot, and run this script again. Without the update OpenMM cannot use this GPU with CUDA."
+    exit 1
 elif version_ge "$cuda" "$A_CUDA"; then
     say "The NVIDIA driver supports CUDA $cuda: installing combination A (CUDA $A_CUDA, OpenMM $A_OPENMM)."
-else
+elif version_ge "$cuda" "$B_CUDA"; then
     # CUDA 12.7 was never released (drivers of the 565 series report it), so take the newest of 12.6 and 12.8
     # that the driver can run.
-    cuda_pin="cuda-version>=$MIN_CUDA,<=$cuda"
+    cuda_pin="cuda-version>=$B_CUDA,<=$cuda"
     openmm_pin="openmm=$B_OPENMM"
     say "The NVIDIA driver supports CUDA $cuda: installing combination B (CUDA 12.6 or 12.8, OpenMM $B_OPENMM)."
+    echo "Combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) would need driver 575 or newer; it is optional."
+else
+    cuda_pin="cuda-version=$C_CUDA"
+    openmm_pin="openmm=$C_OPENMM"
+    say "The NVIDIA driver supports CUDA $cuda: installing combination C (CUDA $C_CUDA, OpenMM $C_OPENMM)."
     echo "Combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) would need driver 575 or newer; it is optional."
 fi
 
@@ -96,16 +108,30 @@ if conda list -n base 2>/dev/null | grep -q '^conda-libmamba-solver'; then
 fi
 
 # --- 4. Create the environment, or repair the existing one.
-if conda env list | awk '{print $1}' | grep -qx "$ENV_NAME"; then
-    say "The environment '$ENV_NAME' exists: setting it to $cuda_pin and $openmm_pin."
-    conda install -y -n "$ENV_NAME" -c conda-forge "$cuda_pin" "$openmm_pin"
-else
+create_env() {
     say "Creating the environment '$ENV_NAME' from environment.yml ($cuda_pin, $openmm_pin)."
     spec="$(mktemp --suffix=.yml)"
-    trap 'rm -f "$spec"' EXIT
     # environment.yml holds combination A; replace its two pins with the chosen ones.
     sed -e "s|^  - cuda-version=.*|  - $cuda_pin|" -e "s|^  - openmm=.*|  - $openmm_pin|" environment.yml > "$spec"
     conda env create -n "$ENV_NAME" -f "$spec"
+    rm -f "$spec"
+}
+env_exists() { conda env list | awk '{print $1}' | grep -qx "$ENV_NAME"; }
+if env_exists && [ "${MDAGENT_FRESH:-0}" = 1 ]; then
+    say "MDAGENT_FRESH=1: deleting the environment '$ENV_NAME' to create it again."
+    conda env remove -y -n "$ENV_NAME"
+fi
+if env_exists; then
+    say "The environment '$ENV_NAME' exists: setting it to $cuda_pin and $openmm_pin."
+    if ! conda install -y -n "$ENV_NAME" -c conda-forge "$cuda_pin" "$openmm_pin"; then
+        say "conda could not change the existing environment '$ENV_NAME' to $cuda_pin and $openmm_pin."
+        echo "This happens when it holds CUDA parts of another major version. Create it again with:"
+        echo "    MDAGENT_FRESH=1 bash scripts/install.sh"
+        echo "This deletes only the environment; your runs and structures are in the MDAgent1 folder and stay."
+        exit 1
+    fi
+else
+    create_env
 fi
 
 # --- 5. MDAgent itself, then a check that OpenMM really runs on the GPU.
