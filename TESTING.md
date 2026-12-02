@@ -1,4 +1,4 @@
-# Testing MDAgent (version 0.1.0b2, closed beta)
+# Testing MDAgent (version 0.1.0b3, closed beta)
 
 Thank you for helping. MDAgent runs molecular dynamics from one sentence. You say what you want to know. The agent builds the system, runs and analyses the simulations, stops when the answer is reliable, and gives you a report. Its goal is to run no unnecessary simulation.
 
@@ -16,7 +16,13 @@ This test asks three questions:
 - a Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan). You do not need to install anything for it yourself: the install script in step 1 installs Claude Code or Codex and helps you log in;
 - a GitHub account. Send your username to the person who invited you. You need it to accept the invitation and to send feedback.
 
-**New in 0.1.0b2** (if you tested 0.1.0b1, update as in "Update before each test"):
+**New in 0.1.0b3** (if you tested an earlier version, update as in "Update before each test", then run `bash scripts/install.sh` once more):
+
+- **Installation fixed for all NVIDIA drivers from October 2022 on (driver 520 or newer):** the install script reads your driver and installs one of three fixed, tested CUDA and OpenMM combinations. This fixes CUDA errors such as `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`.
+- **The install script also installs the chat's language model** (Claude Code or Codex) and helps you log in, also on a server without a browser.
+- **Peptides from a sequence:** say for example "simulate the peptide Ac-AAKAAAAKAA-NH2 and tell me the helix content of each residue". No PDB file is needed.
+
+**New in 0.1.0b2:**
 
 - **Structural stability:** ask whether a protein or a region stays folded. You get backbone RMSD, radius of gyration, an RMSD–Rg free-energy surface and conformational clusters. "Stable" means the structure was watched long enough: by default the rate of leaving the start structure is at most 10 per µs (about 300 ns in total). You can add clustering to any other question too.
 - **Temperature** can be set in your sentence (default 300 K).
