@@ -15,3 +15,43 @@ jobs:
       - run: pip install -e .
       # All tests, including the short MD runs on the CPU (about 5 minutes).
       - run: pytest -q tests
+
+  # Native Windows (step 4 of the multi-platform plan): the fast tests, with the setting the installer gives.
+  windows-tests:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: environment.yml
+          cache-environment: true
+      - run: pip install -e .
+      - run: pytest -q tests -m "not slow"
+
+  # The Windows installer itself, in the Windows PowerShell 5.1 that every Windows has, with the runner's conda.
+  windows-install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: scripts\install.ps1
+        shell: pwsh
+        env:
+          MDAGENT_LLM: none
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: the installed environment works
+        shell: pwsh
+        run: |
+          $conda = Join-Path $env:CONDA "Scripts\conda.exe"
+          & $conda run -n mdagent python -c "import sys; assert sys.flags.utf8_mode, 'PYTHONUTF8 is not set'; print('UTF-8 mode on')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $conda run -n mdagent mdagent run --help
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $conda run -n mdagent python -m pytest -q tests/test_oscompat.py tests/test_chat.py tests/test_parallel_gpus.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -32,7 +32,6 @@ import json
 import os
 import re
 import shlex
-import signal
 import hmac
 import ipaddress
 import secrets
@@ -51,7 +50,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
-from . import backends
+from . import backends, oscompat
 from .llm import FLAGS, SWITCHES, RunPlan, to_argv
 from .outputs import host, output_files
 from .messages import read as read_messages
@@ -317,16 +316,13 @@ class Runs:
         if pid is not None:
             if pid in self.procs:
                 return self.procs[pid].poll() is None
-            try:
-                os.kill(pid, 0)
+            if oscompat.pid_alive(pid):
                 return True
-            except OSError:
-                pass
         # Runs started outside the chat window (for example with nohup) have no pid file.
-        out = subprocess.run(["pgrep", "-af", "mdagent"], capture_output=True, text=True).stdout
         target = str(self.dir / name)
-        return any(re.search(rf"(--out|--run)\s+\S*{re.escape(target)}(\s|$)", line)
-                   or re.search(rf"(--out|--run)\s+runs/{re.escape(name)}(\s|$)", line) for line in out.splitlines())
+        return any(re.search(rf"(--out|--run)\s+\"?\S*{re.escape(target)}\"?(\s|$)", line)
+                   or re.search(rf"(--out|--run)\s+\"?runs[/\\]{re.escape(name)}\"?(\s|$)", line)
+                   for line in oscompat.process_command_lines())
 
     def status(self, name: str) -> dict:
         logs = self._logs(name)
@@ -365,9 +361,9 @@ class Runs:
         log = open(self.dir / f"{name}{log_suffix}.log", "ab")
         program = program or [sys.executable, "-u", "-m", "mdagent"]
         proc = subprocess.Popen(
-            [*program, *argv], cwd=self.root, stdout=log,
+            [*program, *argv], cwd=self.root, stdout=log, env=dict(os.environ, PYTHONUTF8="1"),
             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-            start_new_session=True,  # Own process group: closing the page or the server does not stop it.
+            **oscompat.detached(),  # Own process group: closing the page or the server does not stop it.
         )
         log.close()
         self.procs[proc.pid] = proc
@@ -378,7 +374,13 @@ class Runs:
         pid = self.pid(name)
         if pid is None or not self.alive(name):
             return False
-        os.killpg(pid, signal.SIGTERM)
+        logs = self._logs(name)
+        if logs and oscompat.WINDOWS:
+            # On Linux and macOS the run writes its own stack on SIGTERM (cli._record_how_the_run_ends);
+            # taskkill on Windows leaves no trace, so say it here.
+            with open(logs[-1], "a", encoding="utf-8") as f:
+                f.write(f"\nStopped by the user at {time.strftime('%Y-%m-%d %H:%M:%S')}.\n")
+        oscompat.stop_tree(pid)
         return True
 
 
@@ -734,7 +736,7 @@ class Assistant:
         try:
             target.mkdir(parents=True, exist_ok=True)
             self.runs.dir.mkdir(exist_ok=True)
-            link.symlink_to(target, target_is_directory=True)
+            oscompat.link_dir(link, target)
         except OSError as e:
             return t(lang, "save_failed", path=target, e=e)
         return None

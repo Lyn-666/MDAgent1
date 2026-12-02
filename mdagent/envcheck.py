@@ -98,3 +98,23 @@ def check_environment(platform: str | None = None, forcefield_files: tuple[str, 
         problems.append(f"This OpenMM version ({openmm.__version__}) does not include {', '.join(missing)}. "
                         f"Update OpenMM ({REINSTALL}) or choose another --forcefield.")
     return notes, problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    """python -m mdagent.envcheck PLATFORM: test one platform (used by the install scripts). Exit 0 if it works."""
+    import sys
+
+    name = (argv if argv is not None else sys.argv[1:] or ["CUDA"])[0]
+    error = try_platform(name) if name in available_platforms() else f"OpenMM does not list the {name} platform"
+    if error is None:
+        print(f"{name} works.")
+        return 0
+    print(f"{name} does not work: {error}")
+    for failure in openmm.Platform.getPluginLoadFailures():
+        if name in failure:
+            print(f"    {failure}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

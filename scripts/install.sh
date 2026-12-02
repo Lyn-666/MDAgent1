@@ -26,7 +26,7 @@
 # its own Node.js (no admin rights, no PATH changes) unless already on this computer, and logged in. Login works
 # without a browser on this computer: it shows a link to open on any computer or phone.
 # Options (environment variables): MDAGENT_ENV (default mdagent); MDAGENT_LLM = claude, codex, both or none
-# (otherwise the script asks); MDAGENT_FRESH=1 deletes the environment and creates it again (needed when a repair in
+# (otherwise the script asks; none installs no language model and also suits automatic tests); MDAGENT_FRESH=1 deletes the environment and creates it again (needed when a repair in
 # place fails, for example from CUDA 12 to CUDA 11.8 parts; runs and structures are not inside the environment).
 set -euo pipefail
 
@@ -333,11 +333,11 @@ for name in $choice; do
     logged_in "$name" && llm_ok=1
 done
 
-if [ "$llm_ok" = 0 ]; then
+if [ "$llm_ok" = 0 ] && [ "$choice" != none ]; then
     say "No logged-in language model yet: the chat (mdagent start) needs Claude Code or Codex."
     echo "Run this script again and choose one, or log in later as shown above."
 fi
-if [ "$gpu_ok" = 1 ] && [ "$llm_ok" = 1 ]; then
+if [ "$gpu_ok" = 1 ] && { [ "$llm_ok" = 1 ] || [ "$choice" = none ]; }; then
     say "Done. Start MDAgent with:  conda activate $ENV_NAME && mdagent start"
 else
     exit 1

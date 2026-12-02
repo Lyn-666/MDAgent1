@@ -18,12 +18,13 @@ from __future__ import annotations
 import copy
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 from pydantic import BaseModel
+
+from .oscompat import program
 
 BACKENDS = ("claude", "codex", "api")
 API_KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
@@ -56,7 +57,7 @@ def strict_schema(model: type[BaseModel]) -> dict:
 
 
 def available() -> list[str]:
-    found = [b for b, exe in (("claude", "claude"), ("codex", "codex")) if shutil.which(exe)]
+    found = [b for b in ("claude", "codex") if program(b)]
     if os.environ.get("ANTHROPIC_API_KEY"):
         found.append("api")
     return found
@@ -70,10 +71,10 @@ def login_problem(backend: str, runner=subprocess.run) -> str | None:
 
     `claude auth status` and `codex login status` exit 0 when logged in. They only read the saved login, so the
     check is fast and uses no tokens. The API key that the claude backend removes is removed here too."""
-    exe = {"claude": "claude", "codex": "codex"}.get(backend)
-    if exe is None or shutil.which(exe) is None:
+    exe = program(backend) if backend in ("claude", "codex") else None
+    if exe is None:
         return None
-    cmd = [exe, "auth", "status"] if exe == "claude" else [exe, "login", "status"]
+    cmd = exe + (["auth", "status"] if backend == "claude" else ["login", "status"])
     env = {k: v for k, v in os.environ.items() if k not in API_KEY_VARS}
     try:
         done = runner(cmd, capture_output=True, text=True, timeout=30, env=env, stdin=subprocess.DEVNULL)
@@ -103,15 +104,18 @@ def call(backend: str, system: str, user: str, model: type[BaseModel], runner=su
 
 
 def _call_claude(system, user, model, runner):
-    cmd = ["claude", "-p", user, "--output-format", "json",
-           "--json-schema", json.dumps(strict_schema(model)),
-           "--tools", "", "--system-prompt", system, "--no-session-persistence"]
     # Use the Claude Code login (for example a subscription). An API key in the environment would take
     # precedence over it, so it is removed for this call; the "api" backend is the one that uses keys.
     env = {k: v for k, v in os.environ.items() if k not in API_KEY_VARS}
-    # Run in an empty folder, so Claude Code does not load this project's CLAUDE.md.
+    # Run in an empty folder, so Claude Code does not load this project's CLAUDE.md. The system prompt goes in a
+    # file there: the whole command line must stay below the Windows limit of 32767 characters.
     with tempfile.TemporaryDirectory() as tmp:
-        done = runner(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=tmp, env=env,
+        prompt_file = Path(tmp) / "system.txt"
+        prompt_file.write_text(system, encoding="utf-8")
+        cmd = (program("claude") or ["claude"]) + [
+            "-p", user, "--output-format", "json", "--json-schema", json.dumps(strict_schema(model)),
+            "--tools", "", "--system-prompt-file", str(prompt_file), "--no-session-persistence"]
+        done = runner(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=tmp, env=env, encoding="utf-8", errors="replace",
                       stdin=subprocess.DEVNULL)   # never read the caller's input (it holds the y/N answer)
     try:
         data = json.loads(done.stdout)
@@ -130,20 +134,20 @@ def _call_claude(system, user, model, runner):
 def _call_codex(system, user, model, runner):
     with tempfile.TemporaryDirectory() as tmp:
         schema_path, out_path = Path(tmp) / "schema.json", Path(tmp) / "answer.json"
-        schema_path.write_text(json.dumps(strict_schema(model)))
+        schema_path.write_text(json.dumps(strict_schema(model)), encoding="utf-8")
         # Codex exec has no separate system prompt option, so the instructions go first.
         prompt = f"{system}\n\n---\n\n{user}"
         # Filling in a form needs little reasoning; low effort uses fewer tokens.
-        cmd = ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only",
+        cmd = (program("codex") or ["codex"]) + ["exec", "--skip-git-repo-check", "--sandbox", "read-only",
                "-c", 'model_reasoning_effort="low"',
                "--output-schema", str(schema_path), "-o", str(out_path), prompt]
-        done = runner(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=tmp,
-                      stdin=subprocess.DEVNULL)
+        done = runner(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=tmp, encoding="utf-8",
+                      errors="replace", stdin=subprocess.DEVNULL)
         if done.returncode != 0:
             raise ValueError(f"Codex failed: {(done.stderr or done.stdout).strip()[:500]}")
         if not out_path.exists():
             raise ValueError("Codex wrote no answer file.")
-        return model.model_validate_json(out_path.read_text())
+        return model.model_validate_json(out_path.read_text(encoding="utf-8"))
 
 
 def _call_api(system, user, model):

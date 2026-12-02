@@ -383,9 +383,8 @@ def _quiet_c_output():
     output still goes to /dev/null. Otherwise the messages appear when the
     program exits.
     """
-    import ctypes
+    from .oscompat import flush_c_stdio
 
-    libc = ctypes.CDLL(None)
     sys.stdout.flush()
     sys.stderr.flush()
     saved = os.dup(1), os.dup(2)
@@ -395,7 +394,7 @@ def _quiet_c_output():
         try:
             yield
         finally:
-            libc.fflush(None)
+            flush_c_stdio()
             os.dup2(saved[0], 1)
             os.dup2(saved[1], 2)
             os.close(saved[0])

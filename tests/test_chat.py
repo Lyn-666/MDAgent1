@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ import pytest
 
 pytest.importorskip("pydantic")
 
-from mdagent import backends  # noqa: E402
+from mdagent import backends, oscompat  # noqa: E402
 from mdagent.chat import Assistant, ChatAction, Runs, make_handler  # noqa: E402
 from mdagent.llm import RunPlan  # noqa: E402
 
@@ -63,6 +64,7 @@ def test_claude_backend_command_and_answer():
 
     def runner(cmd, **kw):
         seen["cmd"], seen["cwd"], seen["env"] = cmd, kw["cwd"], kw["env"]
+        seen["system"] = Path(cmd[cmd.index("--system-prompt-file") + 1]).read_text(encoding="utf-8")
         out = {"result": "", "structured_output": {"action": "answer", "reply": "hi", "run_name": None,
                                                     "pdb": None, "prmtop": None, "inpcrd": None, "plan": None, "fetch_pdb_ids": []}}
         return SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
@@ -75,9 +77,9 @@ def test_claude_backend_command_and_answer():
     assert a.reply == "hi"
     assert "ANTHROPIC_API_KEY" not in seen["env"]
     cmd = seen["cmd"]
-    assert cmd[:3] == ["claude", "-p", "USER"] and "--json-schema" in cmd
+    assert Path(cmd[0]).stem == "claude" and cmd[1:3] == ["-p", "USER"] and "--json-schema" in cmd
     assert cmd[cmd.index("--tools") + 1] == ""          # No tools: it can only answer.
-    assert cmd[cmd.index("--system-prompt") + 1] == "SYS"
+    assert seen["system"] == "SYS"                      # In a file: Windows limits a command line to 32767 chars.
     assert seen["cwd"] != str(REPO)                     # Not in the project, so no CLAUDE.md is loaded.
 
 
@@ -110,7 +112,8 @@ def test_runs_are_detached_and_can_be_stopped(project):
     runs = Runs(project)
     pid = runs.launch("demo", [], program=SLEEPER)
     try:
-        assert os.getpgid(pid) == pid                   # Own process group: survives the chat server.
+        if os.name != "nt":
+            assert os.getpgid(pid) == pid               # Own process group: survives the chat server.
         time.sleep(1)
         st = runs.status("demo")
         assert st["state"] == "running" and st["last"] == ["Round 1: running 2 replicas"]
@@ -122,8 +125,8 @@ def test_runs_are_detached_and_can_be_stopped(project):
         assert runs.status("demo")["state"] == "stopped"
     finally:
         try:
-            os.killpg(pid, 9)
-        except OSError:
+            oscompat.stop_tree(pid)
+        except (OSError, subprocess.SubprocessError):
             pass
 
 
@@ -382,6 +385,7 @@ def test_busy_port_gives_a_clear_message(project, monkeypatch):
         busy.close()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM handler; chat.Runs.stop writes the line there")
 def test_a_stopped_run_leaves_a_trace_in_its_log(tmp_path):
     import signal
     import subprocess
@@ -417,6 +421,7 @@ def test_resume_card_can_switch_to_enhanced_sampling(project):
 def test_user_can_choose_the_save_folder(project, tmp_path_factory, monkeypatch):
     elsewhere = tmp_path_factory.mktemp("data")
     monkeypatch.setenv("HOME", str(elsewhere))
+    monkeypatch.setenv("USERPROFILE", str(elsewhere))               # what ~ means on Windows
     action = ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="examples/181L.pdb", plan=_plan(),
                         save_dir="~/md_results")
     a = _assistant(project, action)
@@ -428,7 +433,7 @@ def test_user_can_choose_the_save_folder(project, tmp_path_factory, monkeypatch)
     assert not target.exists()                                      # Nothing happens before the click.
     msg = a.confirm(card["id"])
     link = project / "runs" / "dev"
-    assert target.is_dir() and link.is_symlink() and link.resolve() == target.resolve()
+    assert target.is_dir() and link.is_dir() and link.resolve() == target.resolve()   # a junction on Windows
     assert launched[0][:5] == ["run", "--pdb", "examples/181L.pdb", "--out", "runs/dev"]
     assert str(target.resolve()) in msg                             # The start message names the real folder.
     (target / "run.json").write_text("{}")
@@ -535,7 +540,8 @@ def test_access_code_is_kept_and_private(project):
     first = access_code(project)
     assert len(first) >= 16 and access_code(project) == first
     path = project / "runs" / ".chats" / "access_code"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name != "nt":                                              # Windows has no such modes
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     path.unlink()
     assert access_code(project) != first
 

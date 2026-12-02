@@ -197,7 +197,7 @@ def test_login_problem_reads_the_status_commands(monkeypatch):
 
     from mdagent import backends
 
-    monkeypatch.setattr(backends.shutil, "which", lambda exe: "/usr/bin/" + exe)
+    monkeypatch.setattr(backends, "program", lambda exe: ["/usr/bin/" + exe])
     seen = []
 
     def runner(code):
@@ -208,7 +208,7 @@ def test_login_problem_reads_the_status_commands(monkeypatch):
     assert backends.login_problem("claude", runner(0)) is None
     assert backends.login_problem("claude", runner(1)) == "claude auth login"
     assert backends.login_problem("codex", runner(1)) == "codex login --device-auth"
-    assert seen[0] == ["claude", "auth", "status"] and seen[-1] == ["codex", "login", "status"]
+    assert seen[0] == ["/usr/bin/claude", "auth", "status"] and seen[-1] == ["/usr/bin/codex", "login", "status"]
     assert backends.login_problem("api") is None
 
 
