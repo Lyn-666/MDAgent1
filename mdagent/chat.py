@@ -1015,7 +1015,7 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
         # Windows reports a busy port as WSAEADDRINUSE (10048) or, for an exclusive one, WSAEACCES (10013).
         if e.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(e, "winerror", None) not in (10048, 10013):
             raise
-        how = "close the window it runs in" if oscompat.WINDOWS else "with: pkill -f 'mdagent chat'"
+        how = "close the window it runs in." if oscompat.WINDOWS else "with: pkill -f 'mdagent chat'"
         raise SystemExit(
             f"error: port {port} is already in use. An older chat server is probably still running.\n"
             f"  Stop it with Ctrl+C in its terminal, or {how}\n"

@@ -70,8 +70,9 @@ MDAgent currently does not support binding free-energy calculations.
 
 - Linux with an NVIDIA GPU (the main, tested target), or
 - Linux (x86-64, glibc 2.34 or newer, for example Ubuntu 22.04) with an AMD GPU and ROCm 6 or 7 (not yet tested on real hardware), or
-- macOS, Apple silicon or Intel (uses the GPU through OpenCL; slower, good for tests and small systems; not yet tested on real hardware)
-- Conda
+- macOS, Apple silicon or Intel (uses the GPU through OpenCL; slower, good for tests and small systems; not yet tested on real hardware), or
+- Windows 10 or 11 with an NVIDIA GPU (native, new; WSL2 with the Linux steps also works)
+- Conda (for example [Miniforge](https://github.com/conda-forge/miniforge))
 - A Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan)
 
 You do not need an API key, and you do not need to install the terminal programs yourself. The install script asks which account you use, installs Claude Code or Codex into the MDAgent environment, and helps you log in. Login works on a server without a browser: it shows a link that you open on any computer or phone.
@@ -87,6 +88,13 @@ cd MDAgent1
 
 ```bash
 bash scripts/install.sh
+conda activate mdagent
+```
+
+On Windows, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 conda activate mdagent
 ```
 
@@ -106,6 +114,7 @@ On other computers the same command chooses for you:
 |---|---|
 | Linux with an AMD GPU and ROCm 6 or 7 | OpenMM 8.6.1 with its HIP platform for your ROCm version (official pip packages) |
 | macOS | OpenMM 8.6.1 from conda-forge, using the GPU through OpenCL |
+| Windows | the same three NVIDIA combinations as on Linux; without an NVIDIA GPU, OpenCL (AMD and Intel drivers usually provide it) or the CPU |
 
 Install ROCm yourself first ([AMD's instructions](https://rocm.docs.amd.com)); the script finds its version. With ROCm 5 or older, update ROCm.
 

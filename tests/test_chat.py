@@ -379,7 +379,8 @@ def test_busy_port_gives_a_clear_message(project, monkeypatch):
     busy.bind(("127.0.0.1", 0))
     busy.listen()
     try:
-        with pytest.raises(SystemExit, match="(?s)already in use.*pkill -f 'mdagent chat'"):
+        stop = "close the window it runs in" if os.name == "nt" else "pkill -f 'mdagent chat'"
+        with pytest.raises(SystemExit, match=f"(?s)already in use.*{stop}"):
             chat.serve(project, "claude", busy.getsockname()[1], open_browser=False)
     finally:
         busy.close()
