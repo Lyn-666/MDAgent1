@@ -365,7 +365,7 @@ def test_start_message_and_prompt_name_the_folder(project):
     conv.runs.append("demo")
     _finished_run(project)
     a.message("where is the trajectory?", chat_id=conv.id)
-    assert '"folder": "' + str((project / "runs" / "demo").resolve()) in seen["prompt"]
+    assert '"folder": ' + json.dumps(str((project / "runs" / "demo").resolve()), ensure_ascii=False) in seen["prompt"]
     assert '"enhanced/replica_*_chunk*.dcd": 1' in seen["prompt"]   # Counts, not every file name.
 
 

@@ -334,7 +334,7 @@ class Runs:
         failed = any(l.startswith(("Traceback", "error:")) for l in lines)
         running = self.alive(name)
         state = "running" if running else "finished" if finished else "failed" if failed else "stopped"
-        info = {"name": name, "state": state, "last": meaningful[-3:], "log": str(logs[-1].relative_to(self.root))
+        info = {"name": name, "state": state, "last": meaningful[-3:], "log": logs[-1].relative_to(self.root).as_posix()
                 if logs else None}
         run_dir = self.dir / name
         info["host"] = host()
@@ -467,7 +467,7 @@ def build_prompt(root: Path, runs: Runs, conv: Conversation, message: str) -> st
     parts = ["Input files (paths relative to the project folder):"]
     for rel in input_files(root):
         summary = file_summary(root, rel)
-        parts.append(f"- {rel}" + (f"\n  " + summary.replace("\n", "\n  ") if summary else ""))
+        parts.append(f"- {rel.as_posix()}" + (f"\n  " + summary.replace("\n", "\n  ") if summary else ""))
     names = runs.names()
     mine = [n for n in names if n in conv.runs]
     parts.append("\nRuns started in this conversation (newest first):")
@@ -592,7 +592,7 @@ class Assistant:
         for pdb_id in ids[:5]:
             try:
                 path, new = fetch_pdb(pdb_id, self.root)
-                rel = path.relative_to(self.root)
+                rel = path.relative_to(self.root).as_posix()
                 notes.append(t(lang, "downloaded" if new else "already_there", id=pdb_id.upper(), path=rel))
             except ValueError as e:
                 notes.append(t(lang, "download_failed", id=pdb_id, e=e))
@@ -998,6 +998,11 @@ def print_network_access(link: str) -> None:
     print("要换一个新口令，删除 runs/.chats/access_code 后重新启动。\n")
 
 
+class ChatServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR would let this server silently share a port that another program listens on.
+    allow_reuse_address = not oscompat.WINDOWS
+
+
 def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False) -> None:
     """network: also accept other devices in the local network (phone, another computer), with an access code."""
     backend = backends.choose(backend)
@@ -1005,14 +1010,15 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
     code = access_code(root) if network else None
     link = f"http://{network_address()}:{port}/?code={code}" if network else None
     try:
-        server = ThreadingHTTPServer(("0.0.0.0" if network else "127.0.0.1", port),
-                                     make_handler(assistant, code, link))
+        server = ChatServer(("0.0.0.0" if network else "127.0.0.1", port), make_handler(assistant, code, link))
     except OSError as e:
-        if e.errno != errno.EADDRINUSE:
+        # Windows reports a busy port as WSAEADDRINUSE (10048) or, for an exclusive one, WSAEACCES (10013).
+        if e.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(e, "winerror", None) not in (10048, 10013):
             raise
+        how = "close the window it runs in" if oscompat.WINDOWS else "with: pkill -f 'mdagent chat'"
         raise SystemExit(
             f"error: port {port} is already in use. An older chat server is probably still running.\n"
-            f"  Stop it with Ctrl+C in its terminal, or with: pkill -f 'mdagent chat'\n"
+            f"  Stop it with Ctrl+C in its terminal, or {how}\n"
             f"  Running simulations are not affected. Or start this one on another port: --port {port + 1}")
     url = f"http://localhost:{port}"
     print(f"MDAgent chat window: {url}  (language model backend: {backend})")

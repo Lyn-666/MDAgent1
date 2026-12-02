@@ -1,0 +1,5 @@
+# The same bytes on every system: Windows checkouts keep LF, so data files (force fields, structures) are identical.
+* text=auto eol=lf
+*.npz binary
+*.dcd binary
+*.png binary

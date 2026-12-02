@@ -169,7 +169,7 @@ def test_a_backbone_run_is_diagnosed_reported_and_shadowed(tmp_path):
     verdicts = {r.label: r.verdict for r in reports}
     assert verdicts["rama:A:111"] == "no_flip"           # The fake run moves side chains only.
     assert sum(v == "no_phi_psi" for v in verdicts.values()) == 2   # 108 has no phi, 114 no psi.
-    files = {str(p) for p in output_files(run_dir)}
+    files = {p.as_posix() for p in output_files(run_dir)}
     assert {"backbone/rama_A_111.json", "backbone/rama_A_111_fes.csv", "backbone/rama_A_111_fes.npz"} <= files
 
     kinds = PlainMDTool(run_dir, state).kinds()

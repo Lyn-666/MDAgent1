@@ -245,7 +245,7 @@ def check_structure(path: str | Path, chains: list[str] | None = None, keep_tags
     fetch = fetch or uniprot_sequences
     p = read_pdb(Path(path))
     try:  # Show paths relative to the project folder, for example structures/1ZDD.pdb.
-        shown = str(Path(path).resolve().relative_to(Path(root).resolve()))
+        shown = Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         shown = str(path)
     res = CheckResult(shown)

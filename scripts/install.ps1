@@ -26,6 +26,7 @@ $A_CUDA = "12.9"; $A_OPENMM = "8.6.1"
 $B_CUDA = "12.6"; $B_OPENMM = "8.4.0"
 $C_CUDA = "11.8"; $C_OPENMM = "8.2.0"
 Set-Location (Split-Path -Parent $PSScriptRoot)
+$env:PYTHONUTF8 = "1"     # also for conda itself, which is a Python program
 
 function Say($text) { Write-Host ""; Write-Host "== $text" }
 function VersionGe($a, $b) { return ([version]$a) -ge ([version]$b) }
@@ -49,7 +50,9 @@ if (-not $Check -and -not $Conda) {
     exit 1
 }
 # Runs a program in the environment, shows its output, and returns only its exit code.
-function CondaRun { & $Conda run -n $EnvName @args | Out-Host; return $LASTEXITCODE }
+# --no-capture-output: conda would otherwise print the program's output again in the old Windows code page and
+# fail on characters such as the Greek letters in MDAgent's help.
+function CondaRun { & $Conda run --no-capture-output -n $EnvName @args | Out-Host; return $LASTEXITCODE }
 
 # --- 1. The NVIDIA driver: the CUDA version it supports, and the GPUs with their compute capability.
 $cuda = $null; $ccMin = $null
@@ -131,7 +134,6 @@ if (-not (EnvExists)) {
     }
 }
 & $Conda env config vars set -n $EnvName PYTHONUTF8=1 | Out-Null
-$env:PYTHONUTF8 = "1"
 
 # --- 4. MDAgent itself, then a check that OpenMM really runs on the GPU.
 Say "Installing MDAgent into '$EnvName'."

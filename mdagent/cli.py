@@ -695,6 +695,13 @@ def cmd_diagnose(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None and os.name == "nt" and not sys.flags.utf8_mode:
+        # Python 3.11 on Windows reads and writes text in the system code page (for example GBK) unless UTF-8
+        # mode is on; the Chinese messages, reports and chats need UTF-8. The installer sets PYTHONUTF8=1 in the
+        # environment; without it, run again once in UTF-8 mode.
+        import subprocess
+
+        return subprocess.call([sys.executable, "-X", "utf8", "-m", "mdagent", *sys.argv[1:]])
     # Write each line at once, also when the output goes to a log file (nohup ... > log).
     # Otherwise Python keeps lines in a buffer and the log falls behind.
     sys.stdout.reconfigure(line_buffering=True)

@@ -49,9 +49,9 @@ jobs:
         shell: pwsh
         run: |
           $conda = Join-Path $env:CONDA "Scripts\conda.exe"
-          & $conda run -n mdagent python -c "import sys; assert sys.flags.utf8_mode, 'PYTHONUTF8 is not set'; print('UTF-8 mode on')"
+          & $conda run --no-capture-output -n mdagent python -c "import sys; assert sys.flags.utf8_mode, 'PYTHONUTF8 is not set'; print('UTF-8 mode on')"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          & $conda run -n mdagent mdagent run --help
+          & $conda run --no-capture-output -n mdagent mdagent run --help
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          & $conda run -n mdagent python -m pytest -q tests/test_oscompat.py tests/test_chat.py tests/test_parallel_gpus.py
+          & $conda run --no-capture-output -n mdagent python -m pytest -q tests/test_oscompat.py tests/test_chat.py tests/test_parallel_gpus.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
