@@ -230,6 +230,10 @@ def resolve_defaults(args) -> None:
         args.allocation = "projection" if planned else "rounds"
     if getattr(args, "max_ns", None) is None:
         args.max_ns = PLANNED_MAX_NS if args.allocation == "projection" else FIXED_MAX_NS
+    # The starting number of replicas never exceeds the user's limit ("at most 2 replicas" must not start 3).
+    start, limit = getattr(args, "replicas", None), getattr(args, "max_replicas", None)
+    if start is not None and limit is not None and start > limit >= 1:
+        args.replicas = limit
 
 
 def burn_in_default(args) -> str:

@@ -341,6 +341,12 @@ def test_by_default_the_agent_plans_within_ten_replicas_of_two_microseconds():
     c = args(max_ns=500.0, allow="stop_early")
     resolve_defaults(c)
     assert c.max_ns == 500.0 and _goal_from_args(c).permissions == ["stop_early"]   # the user's words win
+    d = args(replicas=3, max_replicas=2)   # "at most 2 replicas": the run must not start with 3
+    resolve_defaults(d)
+    assert d.replicas == 2
+    e = args(replicas=3)
+    resolve_defaults(e)
+    assert e.replicas == 3
 
 
 def test_when_the_rest_is_done_never_changing_items_do_not_keep_plain_md_going():
