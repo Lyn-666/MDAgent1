@@ -21,6 +21,12 @@ def _no_login_check(monkeypatch, request):
         monkeypatch.setattr(backends, "login_problem", lambda b: None)
 
 
+@pytest.fixture(autouse=True)
+def _not_over_ssh(monkeypatch):
+    """The start menu words its choices differently over SSH; tests run the same everywhere."""
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+
+
 @pytest.fixture
 def project(tmp_path):
     (tmp_path / "examples").mkdir()
@@ -292,3 +298,17 @@ def test_the_terminal_can_also_show_the_web_page(project, monkeypatch):
     with pytest.raises(urllib.error.URLError):                       # closed together with the terminal
         urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3)
     assert json.loads((project / "runs" / ".chats" / "start.json").read_text())["terminal_web"] == "local"
+
+
+def test_over_ssh_the_menu_offers_a_link_for_the_laptop(project, monkeypatch):
+    from mdagent import chat
+
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.5 51234 192.17.28.164 22")
+    monkeypatch.setattr(backends, "available", lambda: ["claude"])
+    seen, out = {}, []
+    monkeypatch.setattr(chat, "serve", lambda root, backend, port, open_browser, network, tunnel:
+                        seen.update(network=network, tunnel=tunnel))
+    start(project, read=_scripted(["2", "1", ""]), out=out.append)    # English, web page, Enter
+    assert seen == {"network": True, "tunnel": False}                 # the default works on the laptop
+    assert any("logged in through SSH" in line for line in out)
+    assert not any("http://localhost" in line for line in out)

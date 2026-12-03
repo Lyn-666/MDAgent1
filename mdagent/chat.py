@@ -888,6 +888,50 @@ def network_address() -> str:
         return socket.gethostbyname(socket.gethostname())
 
 
+def ssh_session() -> dict | None:
+    """The SSH login this program runs in (SSH sets SSH_CONNECTION="client port server port"), or None."""
+    parts = os.environ.get("SSH_CONNECTION", "").split()
+    return {"client": parts[0], "server": parts[2], "port": parts[3]} if len(parts) == 4 else None
+
+
+def ssh_forward_command(port: int) -> str | None:
+    """The command to run on the laptop so that http://localhost:<port> there reaches this server."""
+    s = ssh_session()
+    if s is None:
+        return None
+    import getpass
+
+    server = f"[{s['server']}]" if ":" in s["server"] else s["server"]
+    extra = "" if s["port"] == "22" else f" -p {s['port']}"
+    return f"ssh -N -L {port}:localhost:{port}{extra} {getpass.getuser()}@{server}"
+
+
+def has_screen() -> bool:
+    """A browser can open on this computer: not an SSH login, and on Linux a graphical display."""
+    if ssh_session():
+        return False
+    return os.name == "nt" or sys.platform == "darwin" or bool(os.environ.get("DISPLAY") or
+                                                               os.environ.get("WAYLAND_DISPLAY"))
+
+
+def print_ssh_access(port: int, say=print) -> None:
+    command = ssh_forward_command(port)
+    if not command:
+        return
+    say(f"""
+You are logged in through SSH, so http://localhost:{port} on your laptop does not reach this server.
+On the laptop, open a new terminal window, run this command and keep the window open:
+  {command}
+Then open http://localhost:{port} in the laptop's browser. If the address in the command does not work, use the
+host name you normally use with ssh. Or start again with --network (laptop in the same network) or --tunnel
+(from anywhere): then the link works directly.
+你是通过 SSH 登录这台服务器的，所以在笔记本上打开 http://localhost:{port} 连不到这里。
+请在笔记本上新开一个终端窗口，运行上面这条命令，并保持窗口开着；然后在笔记本的浏览器里打开 http://localhost:{port}。
+如果命令里的地址不通，换成你平时 ssh 用的主机名。也可以加 --network（笔记本和服务器在同一网络）
+或 --tunnel（任何地方）重新启动，那样终端里显示的链接可以直接打开。
+""")
+
+
 def is_local(address: str) -> bool:
     try:
         return ipaddress.ip_address(address.split("%")[0]).is_loopback
@@ -1161,6 +1205,8 @@ def open_page(root: Path, backend: str, port: int, network: bool = False, tunnel
             f"  Stop it with Ctrl+C in its terminal, or {how}\n"
             f"  Running simulations are not affected. Or start this one on another port: --port {port + 1}")
     say(f"MDAgent chat window: http://localhost:{port}  (language model backend: {backend})")
+    if not network and not tunnel:
+        print_ssh_access(port, say)
     if network:
         print_network_access(link)
     opened = None
@@ -1183,7 +1229,7 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
     backend = backends.choose(backend)
     server, opened = open_page(root, backend, port, network, tunnel)
     print("Runs keep going when you close the page or stop this server (Ctrl+C).")
-    if open_browser:
+    if open_browser and has_screen():   # On a server reached by SSH, a browser would open on the server.
         import webbrowser
         webbrowser.open(f"http://localhost:{port}")
     try:

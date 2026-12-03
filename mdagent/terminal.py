@@ -383,10 +383,16 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None,
             "asked. Then run mdagent start again.")
         return 2
 
+    from .chat import ssh_session
+
+    ssh = ssh_session() is not None   # Logged in through SSH: localhost on the laptop is not this computer.
     if ui is None:
+        web = (("网页（你是通过 SSH 登录的；下一步选择笔记本怎样打开网页）" if ssh else
+                "网页（浏览器打开 http://localhost:%d）" % port) if zh else
+               ("Web page (you are logged in through SSH; next, choose how the laptop opens it)" if ssh else
+                "Web page (http://localhost:%d in the browser)" % port))
         ui = _choose("在哪里对话？" if zh else "Where do you want to talk?",
-                     [("web", "网页（浏览器打开 http://localhost:%d）" % port if zh else
-                       "Web page (http://localhost:%d in the browser)" % port),
+                     [("web", web),
                       ("terminal", "终端（就在这个窗口里）" if zh else "Terminal (in this window)")],
                      saved.get("ui"), read, out)
 
@@ -394,17 +400,22 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None,
         if ui == "web":
             question, first = ("谁可以打开网页？" if zh else "Who may open the web page?",
                                "只有这台电脑" if zh else "Only this computer")
-            before = saved.get("access") or ("network" if saved.get("network") else "local")
+            before = saved.get("access") or ("network" if saved.get("network") or ssh else "local")
         else:
             question = ("同时也把这个对话显示成网页吗？（网页和终端是同一个对话，在一处说的话另一处也能看到）" if zh else
                         "Also show this conversation as a web page? (The page and the terminal show the same "
                         "conversation.)")
             first = "不用，只用终端" if zh else "No, only the terminal"
             before = saved.get("terminal_web") or "none"
+        if ssh and ui == "web":
+            first = ("只有这台服务器（笔记本要先做 SSH 端口转发，终端会显示命令）" if zh else
+                     "Only this server (the laptop needs SSH port forwarding; the terminal shows the command)")
         options = [("none" if ui == "terminal" else "local", first)]
         if ui == "terminal":
-            options.append(("local", f"只在这台电脑上（http://localhost:{port}）" if zh else
-                            f"Only on this computer (http://localhost:{port})"))
+            options.append(("local", ("只在这台服务器上（笔记本要先做 SSH 端口转发，终端会显示命令）" if ssh else
+                                      f"只在这台电脑上（http://localhost:{port}）") if zh else
+                            ("Only on this server (the laptop needs SSH port forwarding; the terminal shows the "
+                             "command)" if ssh else f"Only on this computer (http://localhost:{port})")))
         options += [("network", "也让同一网络里的手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
                      "Also phones and other computers in the same network (with the link or QR code shown in "
                      "the terminal)"),

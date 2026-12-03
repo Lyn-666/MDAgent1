@@ -646,3 +646,19 @@ def test_requests_through_a_tunnel_need_the_access_code(project, monkeypatch):
         assert access["link"].startswith("https://a-b-c.trycloudflare.com") and "<svg" in access["qr"]
     finally:
         server.shutdown()
+
+
+def test_an_ssh_login_gets_a_link_that_works_on_the_laptop(monkeypatch):
+    from mdagent import chat
+
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.5 51234 192.17.28.164 22")
+    monkeypatch.setattr("getpass.getuser", lambda: "diego")
+    assert chat.ssh_forward_command(8765) == "ssh -N -L 8765:localhost:8765 diego@192.17.28.164"
+    assert not chat.has_screen()                       # no browser is opened on the server
+    said = []
+    chat.print_ssh_access(8765, said.append)
+    assert "ssh -N -L 8765:localhost:8765 diego@192.17.28.164" in said[0] and "--tunnel" in said[0]
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.5 51234 192.17.28.164 2222")
+    assert chat.ssh_forward_command(9000).endswith("-L 9000:localhost:9000 -p 2222 diego@192.17.28.164")
+    monkeypatch.delenv("SSH_CONNECTION")
+    assert chat.ssh_forward_command(8765) is None and chat.ssh_session() is None

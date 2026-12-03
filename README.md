@@ -145,6 +145,8 @@ MDAgent supports both terminal-based interaction and a local web interface:
 
 http://localhost:8765
 
+**On a server you reach with SSH:** `localhost` on your laptop is not the server. MDAgent sees the SSH login and suggests "the same network" by default, so the terminal shows a link with the server's address that works on the laptop. If you choose "only this server", the terminal shows the port-forwarding command to run on the laptop (for example `ssh -N -L 8765:localhost:8765 you@server`); then open `http://localhost:8765` in the laptop's browser. From outside the server's network, use "from anywhere" (`--tunnel`).
+
 **On your phone or another computer:** when `mdagent start` asks, choose to let other devices in the same network open the page (or run `mdagent start --network`). The terminal then shows a link and a QR code; scan it with your phone. Only devices with this link can open the page. The web page also works well on phone screens. Use this only in a network you trust, because the connection is not encrypted.
 
 **From anywhere (also a phone on mobile data):** choose "from anywhere" when `mdagent start` asks (or run `mdagent start --tunnel`). MDAgent opens a free Cloudflare quick tunnel: the terminal shows an `https://….trycloudflare.com` link with the access code and a QR code. No Cloudflare account is needed and no port is opened on your computer. The first time, MDAgent downloads Cloudflare's program `cloudflared` (about 40 MB) into `~/.mdagent/bin/`. The connection is encrypted (HTTPS), but anyone with the whole link can use the chat, so do not share it. The address changes at every start. Large downloads (trajectories) can be slow through the tunnel.
