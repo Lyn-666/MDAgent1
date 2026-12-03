@@ -12,7 +12,7 @@ This test asks three questions:
 
 **You need:**
 
-- a Linux computer with an NVIDIA GPU and conda. The NVIDIA driver must support CUDA 11.8 or newer: `nvidia-smi` shows "CUDA Version: 11.8" or higher in its top line (driver 520 or newer, released from October 2022). Step 1 checks this for you;
+- a Linux computer with an NVIDIA GPU and conda. The NVIDIA driver must support CUDA 11.8 or newer: `nvidia-smi` shows "CUDA Version: 11.8" or higher in its top line (driver 520 or newer, released from October 2022). Step 1 checks this for you. Other computers also work but are new and untested on real hardware (see "Other computers" in step 1): Linux with an AMD GPU (ROCm 6 or 7), a Mac, or Windows 10/11 with an NVIDIA GPU;
 - a Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan). You do not need to install anything for it yourself: the install script in step 1 installs Claude Code or Codex and helps you log in;
 - a GitHub account. Send your username to the person who invited you. You need it to accept the invitation and to send feedback.
 
@@ -21,6 +21,8 @@ This test asks three questions:
 - **Installation fixed for all NVIDIA drivers from October 2022 on (driver 520 or newer):** the install script reads your driver and installs one of three fixed, tested CUDA and OpenMM combinations. This fixes CUDA errors such as `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`.
 - **The install script also installs the chat's language model** (Claude Code or Codex) and helps you log in, also on a server without a browser.
 - **Phone and other computers:** the chat web page can also be opened on your phone or another computer in the same network, with a link and QR code shown in the terminal (`mdagent start` asks). The page now fits phone screens.
+- **Several GPUs:** on a computer with several NVIDIA or AMD GPUs, the replicas of each round run at the same time, one per GPU. You wait less; the total compute stays the same.
+- **AMD GPUs, Macs and native Windows** can now be installed (see "Other computers" in step 1). None of them has been tried on real hardware yet, so reports are especially welcome.
 - **Peptides from a sequence:** say for example "simulate the peptide Ac-AAKAAAAKAA-NH2 and tell me the helix content of each residue". No PDB file is needed.
 
 **New in 0.1.0b2:**
@@ -68,13 +70,25 @@ It reads your NVIDIA driver, installs one of three fixed and tested combinations
 
 At the end it asks whether you use Claude or ChatGPT, installs that program (Claude Code or Codex) into the environment, and starts the login. On a server without a browser, the login shows a link: open it in a browser on your own computer or phone, sign in, and paste the code back into the terminal if you are asked for one.
 
+**Other computers** (new, not yet tried on real hardware; please tell us how it went):
+
+- **Linux with an AMD GPU:** install ROCm 6 or 7 first ([AMD's instructions](https://rocm.docs.amd.com)), then run the same `bash scripts/install.sh`. It installs OpenMM with AMD's HIP platform.
+- **Mac:** run the same `bash scripts/install.sh`. OpenMM uses the GPU through OpenCL, which is slower; it is good for small systems.
+- **Windows with an NVIDIA GPU:** install [Miniforge](https://github.com/conda-forge/miniforge) and [Git](https://git-scm.com/download/win). In the "Miniforge Prompt", run `conda install -n base -c conda-forge gh -y`, `gh auth login` and `gh repo clone Lyn-666/MDAgent1` as above, then in PowerShell, in the MDAgent1 folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+  It installs the same CUDA combinations as on Linux. WSL2 with the Linux steps also works.
+
 ## Step 2: Check the installation
 
 ```bash
 python -m openmm.testInstallation
 ```
 
-The CUDA line should say "Successfully computed forces".
+The CUDA line (HIP on AMD, OpenCL on a Mac) should say "Successfully computed forces".
 
 ```bash
 pytest -q tests -m "not slow"
@@ -160,8 +174,8 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 - The agent's default planning (extend, add replicas, stop when done) has been checked on synthetic models and in automated tests, but has little experience with real proteins yet. That is exactly where we need your help.
 - Ligands are removed unless you provide a prepared Amber system.
 - Distances cannot use enhanced sampling yet, and have no free-energy surface yet.
-- Replicas run one after another on one GPU. Several GPUs are not used at the same time.
-- The main target is Linux with an NVIDIA GPU. AMD GPUs (Linux, ROCm 6 or 7) and Macs (GPU through OpenCL) are new and not yet tested on real hardware: if you have one, your feedback is very welcome. Native Windows (NVIDIA GPU) is new: install with `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`; WSL2 with the Linux steps also works.
+- Several GPUs at the same time have been tested only in automated tests, not on a real multi-GPU computer. Enhanced sampling still runs its replicas one after another.
+- The main target is Linux with an NVIDIA GPU. AMD GPUs (Linux, ROCm 6 or 7) and Macs (GPU through OpenCL) are new and not yet tested on real hardware: if you have one, your feedback is very welcome. Native Windows (NVIDIA GPU) passes the automated tests on Windows but has not run a real simulation yet.
 - The chat with a ChatGPT (Codex) login has not been tried in a real setup yet. If you use it, please watch it closely and report what you see.
 
 ## Troubleshooting
