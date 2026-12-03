@@ -15,6 +15,8 @@ Everything else in MDAgent is plain Python and runs the same everywhere. Each fu
 - program: how to start Claude Code or Codex. npm installs them on Windows as .cmd files, and cmd.exe cuts long
   arguments at line breaks and misreads quotes; the program behind the .cmd file is started directly instead.
 - flush_c_stdio: flush the C library's output buffers (used while C output is sent to the null device).
+- file_lock: one process at a time changes a chat file (the web server and a terminal chat can run together).
+  POSIX: flock. Windows: msvcrt.locking on the first byte.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ import re
 import shutil
 import signal
 import subprocess
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -142,3 +146,33 @@ def flush_c_stdio() -> None:
     except (OSError, AttributeError, TypeError):
         pass
 
+
+
+@contextmanager
+def file_lock(path: Path):
+    """Hold an exclusive lock on `path` (created if missing) while the block runs; other processes wait."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as f:
+        if WINDOWS:
+            import msvcrt
+
+            f.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)

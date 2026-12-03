@@ -168,7 +168,9 @@ function load(key, fallback) { try { return localStorage.getItem(key) || fallbac
 function store(key, value) { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {} }
 
 let lang = load("mdagent-lang", "zh"), chatId = load("mdagent-chat", null), showAll = load("mdagent-all", "0");
-let backendName = "", messages = [];
+let backendName = "", messages = [], pendingText = null, answered = new Set(), localNote = null;
+// `messages` is exactly the conversation saved on the server; the page asks every few seconds for new entries,
+// so what was typed on another device or in the terminal, and messages from runs, show up here too.
 const log = document.getElementById("log"), text = document.getElementById("text");
 const L = () => UI[lang];
 
@@ -220,8 +222,13 @@ document.getElementById("access-close").onclick = () => document.getElementById(
 
 function renderLog() {
   log.innerHTML = "";
-  if (!messages.length) addBubble("assistant", L().welcome);
+  if (!messages.length && !pendingText) addBubble("assistant", L().welcome);
   for (const m of messages) addBubble(m.role, m.text, m.card, m.run ? "from-run " + (m.kind || "") : "");
+  if (pendingText) {
+    const last = messages.filter(m => m.role === "user").pop();
+    if (!last || last.text !== pendingText) addBubble("user", pendingText);
+  }
+  if (localNote) addBubble("assistant", localNote);   // only on this device, e.g. "could not reach the server"
 }
 
 function addBubble(role, body, card, extra) {
@@ -238,12 +245,11 @@ function addBubble(role, body, card, extra) {
       (card.check ? `<details><summary>${L().check}</summary><pre class="check">${escapeHtml(card.check)}</pre></details>` : "");
     const b = document.createElement("button");
     b.textContent = L().buttons[card.kind];
-    b.disabled = !!card.used;
+    b.disabled = !!card.used || answered.has(card.id);
     b.onclick = async () => {
-      b.disabled = true; card.used = true;
-      const r = await post("/api/confirm", {id: card.id, lang});
-      messages.push({role: "assistant", text: r.reply});
-      renderLog(); refreshRuns(); refreshChats();
+      b.disabled = true; answered.add(card.id);
+      await post("/api/confirm", {id: card.id, lang, chat: chatId});
+      await poll(); refreshRuns(); refreshChats();
     };
     c.appendChild(b);
     div.appendChild(c);
@@ -254,13 +260,31 @@ function addBubble(role, body, card, extra) {
 
 async function openChat(id) {
   chatId = id; store("mdagent-chat", id);
-  messages = [];
+  messages = []; answered = new Set(); localNote = null;
   if (id) {
-    const h = await (await fetch("/api/history?chat=" + encodeURIComponent(id))).json();
-    if (!h.chat) { chatId = null; store("mdagent-chat", null); }
-    messages = h.history.map(m => ({role: m.role, text: m.text, run: m.run, kind: m.kind, id: m.id}));
+    await poll();
+    if (!chatId) { store("mdagent-chat", null); }
   }
   renderLog(); refreshChats(); refreshRuns();
+}
+
+let polling = false;
+async function poll() {
+  // New entries of this conversation, from any device, the terminal or the runs.
+  if (!chatId || polling) return;
+  polling = true;
+  try {
+    const id = chatId;
+    const h = await (await fetch(`/api/history?chat=${encodeURIComponent(id)}&after=${messages.length}&lang=${lang}`)).json();
+    if (id !== chatId) return;
+    if (!h.chat) { chatId = null; return; }
+    let changed = false;
+    if (h.total < messages.length) { messages = []; changed = true; }   // Should not happen; start again.
+    if (h.history.length) { messages.push(...h.history); changed = true; }
+    for (const c of h.answered || []) if (!answered.has(c)) { answered.add(c); changed = true; }
+    if (changed) renderLog();
+  } catch (e) {
+  } finally { polling = false; }
 }
 document.getElementById("new").onclick = () => { openChat(null); showPanel("p-chat"); };
 
@@ -297,19 +321,7 @@ function whereHtml(r) {
   return h + "</ul></details></div>";
 }
 
-async function syncRunMessages() {
-  // Messages that runs wrote since the last look (a suggestion, results ready ...) join the conversation.
-  if (!chatId) return;
-  try {
-    const fresh = await (await fetch(`/api/sync?chat=${encodeURIComponent(chatId)}&lang=${lang}`)).json();
-    const shown = new Set(messages.filter(m => m.id).map(m => m.id));
-    const add = fresh.filter(m => !shown.has(m.id));
-    if (add.length) { messages.push(...add); renderLog(); }
-  } catch (e) {}
-}
-
 async function refreshRuns() {
-  syncRunMessages();
   let runs = [];
   try {
     runs = await (await fetch(`/api/runs?all=${showAll}&chat=${encodeURIComponent(chatId || "")}`)).json();
@@ -333,17 +345,18 @@ document.getElementById("form").onsubmit = async (e) => {
   const t = text.value.trim();
   if (!t) return;
   text.value = "";
-  messages.push({role: "user", text: t});
+  pendingText = t; localNote = null;
   renderLog();
   const send = document.getElementById("send");
   send.disabled = true; send.textContent = L().thinking;
+  let failed = null;
   try {
     const r = await post("/api/chat", {text: t, lang, chat: chatId});
-    if (r.chat && r.chat !== chatId) { chatId = r.chat; store("mdagent-chat", chatId); }
-    messages.push({role: "assistant", text: r.reply, card: r.card});
-  } catch (err) {
-    messages.push({role: "assistant", text: L().failed + err});
-  }
+    if (r.chat && r.chat !== chatId) { chatId = r.chat; store("mdagent-chat", chatId); messages = []; }
+  } catch (err) { failed = L().failed + err; }
+  await poll();
+  pendingText = null;
+  localNote = failed;
   send.disabled = false; send.textContent = L().send;
   renderLog(); refreshChats(); refreshRuns();
 };
@@ -360,7 +373,8 @@ text.addEventListener("keydown", (e) => {
   } catch (e) {}
   applyLanguage();
   await openChat(chatId);
-  setInterval(refreshRuns, 10000);
+  setInterval(poll, 4000);
+  setInterval(() => { refreshRuns(); refreshChats(); }, 10000);
 })();
 </script>
 </body>

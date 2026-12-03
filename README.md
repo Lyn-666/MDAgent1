@@ -147,6 +147,8 @@ http://localhost:8765
 
 **On your phone or another computer:** when `mdagent start` asks, choose to let other devices in the same network open the page (or run `mdagent start --network`). The terminal then shows a link and a QR code; scan it with your phone. Only devices with this link can open the page. The web page also works well on phone screens. Use this only in a network you trust, because the connection is not encrypted.
 
+**The same conversation everywhere:** the web page on every device and the terminal chat show the same conversations. A message typed on the phone appears on the computer within a few seconds, and the other way round. Messages from running simulations appear in all places. A proposal (start, stop or continue a run) can be confirmed in any place, but only once. In the terminal, type `/chats` to list the conversations, `/open N` to continue one that was started on the web page, and `/confirm` to answer a proposal that was made there. You can keep the web server running in one terminal window and chat in a second terminal window at the same time.
+
 To start a simulation, describe your molecular system and scientific question in natural language.
 
 ### Example 1: Side-Chain Conformations Near a Binding Site

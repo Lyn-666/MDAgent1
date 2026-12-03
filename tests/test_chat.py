@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip("pydantic")
 
 from mdagent import backends, oscompat  # noqa: E402
+from mdagent import chat as chat_module  # noqa: E402
 from mdagent.chat import Assistant, ChatAction, Runs, make_handler  # noqa: E402
 from mdagent.llm import RunPlan  # noqa: E402
 
@@ -148,7 +149,7 @@ def test_plan_becomes_a_start_card_and_runs_only_after_confirm(project):
     assert started == []                                 # Nothing runs before the click.
     assert "已在后台开始" in a.confirm(card["id"])
     assert started and started[0][0] == "dev-test"
-    assert "已经失效" in a.confirm(card["id"])  # A card works once.
+    assert "已经处理过" in a.confirm(card["id"])  # A card works once.
 
 
 def test_messages_follow_the_page_language(project):
@@ -552,3 +553,58 @@ def test_is_local():
 
     assert is_local("127.0.0.1") and is_local("::1")
     assert not is_local("192.168.1.20") and not is_local("garbage")
+
+
+# ---------------------------------------------------------------- one conversation on every device and the terminal
+
+def test_two_processes_share_one_conversation(project):
+    """The web server and a terminal chat are two processes with their own Assistant; both read the same files."""
+    action = ChatAction(action="plan_run", reply="I will run it.", run_name="shared", pdb="examples/181L.pdb",
+                        plan=_plan(max_ns=0.3))
+    web = _assistant(project, action)
+    term = _assistant(project, ChatAction(action="answer", reply="from the terminal"))
+    started = []
+    web.runs.launch = term.runs.launch = lambda name, argv, **kw: started.append(name) or 1
+    r = web.message("run 181L")                                       # proposed on the phone
+    term.message("and the pocket?", chat_id=r["chat"])               # the terminal answers in the same chat
+    texts = [h["text"] for h in web.store.find(r["chat"]).history]
+    assert texts == ["run 181L", "I will run it.", "and the pocket?", "from the terminal"]   # nothing overwritten
+    assert "后台开始" in term.confirm(r["card"]["id"], chat_id=r["chat"])  # confirmed in the terminal
+    assert started == ["shared"]
+    assert "已经处理过" in web.confirm(r["card"]["id"])               # the button on the phone no longer works
+    assert started == ["shared"]
+    assert "shared" in web.store.find(r["chat"]).runs
+
+
+def test_a_declined_or_old_proposal_cannot_be_confirmed(project, monkeypatch):
+    action = ChatAction(action="plan_run", reply="ok", run_name="old", pdb="examples/181L.pdb", plan=_plan())
+    a = _assistant(project, action)
+    a.runs.launch = lambda *args, **kw: pytest.fail("must not start")
+    r = a.message("run it")
+    a.decline(r["card"]["id"], r["chat"])
+    assert "已经处理过" in a.confirm(r["card"]["id"], chat_id=r["chat"])
+    r = a.message("run it again")
+    b = _assistant(project, action)                                   # after a restart of the server
+    monkeypatch.setattr(chat_module.time, "time", lambda: r["card"]["created"] + chat_module.CARD_TTL_S + 1)
+    assert "已经失效" in b.confirm(r["card"]["id"], chat_id=r["chat"])
+
+
+def test_page_gets_only_new_entries_and_answered_cards(project):
+    action = ChatAction(action="plan_run", reply="ok", run_name="poll", pdb="examples/181L.pdb", plan=_plan())
+    a = _assistant(project, action)
+    a.runs.launch = lambda *args, **kw: 1
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(a))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    get = lambda path: json.loads(urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}" + path).read())
+    try:
+        r = a.message("run it")
+        h = get(f"/api/history?chat={r['chat']}&after=0")
+        assert h["total"] == 2 and h["history"][1]["card"]["id"] == r["card"]["id"] and h["answered"] == []
+        other = _assistant(project, ChatAction(action="answer", reply="x"))   # e.g. the terminal
+        other.runs.launch = lambda *args, **kw: 1
+        other.confirm(r["card"]["id"], chat_id=r["chat"])
+        h = get(f"/api/history?chat={r['chat']}&after=2")
+        assert h["total"] == 3 and len(h["history"]) == 1 and h["answered"] == [r["card"]["id"]]
+        assert get("/api/history?chat=../../etc&after=0")["chat"] is None    # only real chat ids are read
+    finally:
+        server.shutdown()

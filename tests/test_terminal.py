@@ -227,3 +227,34 @@ def test_start_asks_whether_other_devices_may_open_the_page(project, monkeypatch
     assert seen["network"] is True
     start(project, ui="web", lang="zh", network=False, read=_scripted([]), out=lambda s: None)
     assert seen["network"] is False
+
+
+def test_terminal_follows_a_conversation_from_the_web_page(project):
+    plan = RunPlan(target_kind="ligand", ligand="BNZ", questions=[], summary="s", forcefield="amber14",
+                   accept_problems=True, max_ns=0.3)
+    web = Assistant(root=project, backend="claude", runs=Runs(project),
+                    call=lambda *a: ChatAction(action="plan_run", reply="Proposed on the phone.", run_name="phone",
+                                               pdb="examples/181L.pdb", plan=plan))
+    r = web.message("run 181L from my phone")
+    term = Assistant(root=project, backend="claude", runs=Runs(project), ui="terminal",
+                     call=lambda *a: ChatAction(action="answer", reply="terminal reply"))
+    started = []
+    term.runs.launch = lambda name, argv, **kw: started.append(name) or 7
+    out = []
+    lines = iter(["/chats", "/open 1", "/confirm", "y", "next question", "/quit"])
+
+    def read(prompt=""):
+        line = next(lines)
+        if line == "next question":   # Meanwhile someone types on the web page.
+            web.call = lambda *a: ChatAction(action="answer", reply="answer on the web page")
+            web.message("typed on the laptop", chat_id=r["chat"])
+        return line
+
+    run_terminal(term, "en", read=read, out=out.append, watch_every_s=3600)
+    text = "\n".join(out)
+    assert "1) run 181L from my phone" in text and "open proposal" in text
+    assert started == ["phone"]
+    assert "you (web page or other device)> typed on the laptop" in text
+    assert "MDAgent> answer on the web page" in text
+    texts = [h["text"] for h in web.store.find(r["chat"]).history]
+    assert texts[-2:] == ["next question", "terminal reply"]        # the terminal wrote into the same chat

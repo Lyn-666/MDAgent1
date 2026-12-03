@@ -8,7 +8,11 @@ stop a run, or resume a run. A proposed start, stop or resume appears as a card
 with a button; nothing happens until the user clicks it.
 
 Each conversation has its own history and its own list of runs, saved in
-runs/.chats/<id>.json, so different cases stay apart.
+runs/.chats/<id>.json, so different cases stay apart. These files are the one
+shared record: the web page on any device (computer, phone) and a terminal chat
+in another process read new entries from them, so every place shows the same
+conversation. A proposal card is saved with the reply; it can be confirmed once,
+from any place, within CARD_TTL_S.
 
 Runs are separate processes in their own process group. Their output goes to
 runs/<name>.log, and their process ID to runs/<name>.pid. Closing the page or
@@ -45,6 +49,7 @@ import zipfile
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from contextlib import contextmanager
 from typing import Literal, Optional
 from urllib.parse import quote
 
@@ -229,6 +234,7 @@ TEXT = {
         "not_running": "运行“{name}”没有在运行",
         "still_running": "运行“{name}”还在运行",
         "expired": "这个提议已经失效，请重新提出要求。",
+        "already_answered": "这个提议已经处理过了（可能是在另一台设备或终端上）。",
         "started_terminal": "运行“{name}”已在后台开始（进程 {pid}），日志在 runs/{name}.log。退出这个终端也不会停。\n"
                             "结果文件会保存在电脑“{host}”的文件夹 {folder} 里。输入 /runs 查看进度和结果文件。",
         "started": "运行“{name}”已在后台开始（进程 {pid}），日志在 runs/{name}.log。关掉网页也不会停。\n"
@@ -259,6 +265,7 @@ TEXT = {
         "not_running": "run '{name}' is not running",
         "still_running": "run '{name}' is still running",
         "expired": "This proposal is no longer available. Please ask again.",
+        "already_answered": "This proposal was already answered (perhaps on another device or in the terminal).",
         "started_terminal": "Run '{name}' started in the background (process {pid}). Log: runs/{name}.log. "
                             "Leaving this terminal does not stop it.\nThe result files will be on computer '{host}', "
                             "in folder {folder}. Type /runs to see the progress and the result files.",
@@ -427,22 +434,52 @@ class Conversation:
     seen: dict = field(default_factory=dict)      # Run name -> number of its messages already shown here.
 
 
+CARD_TTL_S = 24 * 3600   # A proposal older than this cannot be confirmed any more.
+_CHAT_ID = re.compile(r"[0-9a-f]{6,32}")
+
+
 class ChatStore:
-    """Conversations, one JSON file each in runs/.chats/. They survive a restart of the server."""
+    """Conversations, one JSON file each in runs/.chats/. They survive a restart of the server.
+
+    The files are the shared record. Several processes may use them at once (the web server, a terminal chat),
+    so every change is made with edit(): it reads the file again under a lock, changes it and writes it back.
+    `chats` is only a cache of what was read last."""
 
     def __init__(self, folder: Path):
         self.folder = folder
         self.chats: dict[str, Conversation] = {}
-        if folder.exists():
-            for f in folder.glob("*.json"):
-                try:
-                    c = Conversation(**json.loads(f.read_text()))
-                    self.chats[c.id] = c
-                except (ValueError, TypeError):
-                    pass  # A broken file should not stop the chat.
+        self._mtime: dict[str, int] = {}
+        self._lock = threading.RLock()
+        self._refresh()
+
+    def _read(self, f: Path) -> None:
+        try:
+            mtime = f.stat().st_mtime_ns
+            if self._mtime.get(f.stem) == mtime:
+                return
+            c = Conversation(**json.loads(f.read_text(encoding="utf-8")))
+            self.chats[c.id] = c
+            self._mtime[c.id] = mtime
+        except (OSError, ValueError, TypeError):
+            pass  # A broken or half-written file should not stop the chat.
+
+    def _refresh(self) -> None:
+        with self._lock:
+            if self.folder.exists():
+                for f in self.folder.glob("*.json"):
+                    self._read(f)
 
     def list(self) -> list[Conversation]:
+        self._refresh()
         return sorted(self.chats.values(), key=lambda c: -c.updated)
+
+    def find(self, chat_id: str | None) -> Conversation | None:
+        """The conversation as it is now on disk, or None."""
+        if not chat_id or not _CHAT_ID.fullmatch(chat_id):
+            return None
+        with self._lock:
+            self._read(self.folder / f"{chat_id}.json")
+            return self.chats.get(chat_id)
 
     def create(self) -> Conversation:
         now = time.time()
@@ -451,16 +488,28 @@ class ChatStore:
         return c
 
     def get(self, chat_id: str | None) -> Conversation:
-        if chat_id and chat_id in self.chats:
-            return self.chats[chat_id]
-        return self.create()
+        return self.find(chat_id) or self.create()
+
+    @contextmanager
+    def edit(self, chat_id: str | None):
+        """Change a conversation (a new one if chat_id is unknown); it is saved only if something changed."""
+        with self._lock, oscompat.file_lock(self.folder / ".lock"):
+            c = self.get(chat_id)
+            before = json.dumps(c.__dict__, sort_keys=True, default=str)
+            new = c.id not in self._mtime
+            yield c
+            if new or json.dumps(c.__dict__, sort_keys=True, default=str) != before:
+                self.save(c)
 
     def save(self, c: Conversation) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        c.updated = time.time()
-        tmp = self.folder / f"{c.id}.tmp"
-        tmp.write_text(json.dumps(c.__dict__, ensure_ascii=False, indent=1))
-        tmp.replace(self.folder / f"{c.id}.json")
+        with self._lock:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            c.updated = time.time()
+            tmp = self.folder / f"{c.id}.{os.getpid()}.tmp"
+            tmp.write_text(json.dumps(c.__dict__, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self.folder / f"{c.id}.json")
+            self.chats[c.id] = c
+            self._mtime[c.id] = (self.folder / f"{c.id}.json").stat().st_mtime_ns
 
 
 def build_prompt(root: Path, runs: Runs, conv: Conversation, message: str) -> str:
@@ -519,6 +568,8 @@ class Assistant:
     call: object = backends.call                  # Replaced in tests.
     ui: str = "web"                               # "web" or "terminal": how the user confirms a proposal.
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # Marks the entries this process wrote, so that a terminal shows only what came from elsewhere.
+    origin: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
     def __post_init__(self):
         if self.store is None:
@@ -526,10 +577,9 @@ class Assistant:
 
     def sync(self, chat_id: str | None, lang: str = "zh") -> list[dict]:
         """Add new messages from this conversation's runs to its history, and return them."""
-        with self.lock:
-            conv = self.store.chats.get(chat_id or "")
-            if conv is None:
-                return []
+        if self.store.find(chat_id) is None:
+            return []
+        with self.lock, self.store.edit(chat_id) as conv:
             new = []
             for name in conv.runs:
                 msgs = read_messages(self.runs.dir / name)
@@ -540,20 +590,16 @@ class Assistant:
                     new.append({"role": "assistant", "text": text, "run": name, "kind": m.get("kind", "info"),
                                 "id": f"{name}#{i}"})
                 conv.seen[name] = len(msgs)
-            if new:
-                conv.history += new
-                self.store.save(conv)
+            conv.history += new
             return new
 
     def message(self, text: str, lang: str = "zh", chat_id: str | None = None) -> dict:
         self.sync(chat_id, lang)  # The model sees what the runs said before the user's message.
-        with self.lock:
-            conv = self.store.get(chat_id)
+        with self.lock, self.store.edit(chat_id) as conv:
             prompt = self._prompt(conv, text)
-            conv.history.append({"role": "user", "text": text})
+            conv.history.append({"role": "user", "text": text, "via": self.origin})
             if not conv.title:
                 conv.title = text.strip().splitlines()[0][:40]
-            self.store.save(conv)
         try:
             action = self.call(self.backend, SYSTEM, prompt, ChatAction)
             notes = self._fetch(action.fetch_pdb_ids, lang)
@@ -571,12 +617,13 @@ class Assistant:
                 reply += t(lang, "cannot_use", e=e)
         except Exception as e:
             reply, card = t(lang, "backend_failed", e=e), None
-        with self.lock:
-            conv.history.append({"role": "assistant", "text": reply})
-            self.store.save(conv)
+        with self.lock, self.store.edit(conv.id) as conv:
+            entry = {"role": "assistant", "text": reply, "via": self.origin}
             if card:
-                card["chat"] = conv.id
+                card.update(chat=conv.id, created=time.time())
                 self.pending[card["id"]] = card
+                entry["card"] = card   # Saved, so that another device or the terminal can confirm it.
+            conv.history.append(entry)
         return {"reply": reply, "card": card, "chat": conv.id, "title": conv.title}
 
     def _prompt(self, conv: Conversation, text: str) -> str:
@@ -741,20 +788,49 @@ class Assistant:
             return t(lang, "save_failed", path=target, e=e)
         return None
 
-    def confirm(self, card_id: str, lang: str = "zh") -> str:
+    def _answer_card(self, card_id: str, chat_id: str | None, answer: str) -> tuple[dict | None, str | None]:
+        """Mark a proposal as answered ("yes" or "no") in its saved conversation, once.
+
+        Returns (card, None), or (None, reason) when it cannot be answered: already answered elsewhere, too old,
+        or unknown. The mark is made under the file lock, so two places cannot both start the same run."""
         with self.lock:
-            card = self.pending.pop(card_id, None)
+            memory = self.pending.pop(card_id, None)
+        chat_id = (memory or {}).get("chat") or chat_id
+        chats = [chat_id] if chat_id else [c.id for c in self.store.list()]
+        for cid in chats:
+            if self.store.find(cid) is None:
+                continue
+            with self.store.edit(cid) as conv:
+                for h in conv.history:
+                    card = h.get("card")
+                    if not card or card.get("id") != card_id:
+                        continue
+                    if card.get("used"):
+                        return None, "already_answered"
+                    if time.time() - card.get("created", 0) > CARD_TTL_S:
+                        return None, "expired"
+                    card["used"] = answer
+                    return dict(card), None
+        return (memory, None) if memory else (None, "expired")
+
+    def decline(self, card_id: str, chat_id: str | None = None) -> None:
+        self._answer_card(card_id, chat_id, "no")
+
+    def confirm(self, card_id: str, lang: str = "zh", chat_id: str | None = None) -> str:
+        card, why = self._answer_card(card_id, chat_id, "yes")
         if card is None:
-            return t(lang, "expired")
+            return t(lang, why)
         name = card["name"]
-        conv = self.store.get(card.get("chat"))
+        if card["kind"] == "start" and (name in self.runs.names() or (self.runs.dir / name).exists()):
+            return t(lang, "already_answered")   # The run exists already: started from another place.
+        if card["kind"] == "resume" and self.runs.alive(name):
+            return t(lang, "still_running", name=name)
+        conv_id = card.get("chat")
         if card["kind"] == "start":
             error = self._make_save_link(card, lang)
             if error:
                 return error
             pid = self.runs.launch(name, card["argv"])
-            conv.runs.append(name)
-            conv.seen[name] = 0
             msg = t(lang, "started_terminal" if self.ui == "terminal" else "started", name=name, pid=pid, host=host(), folder=(self.runs.dir / name).resolve())
         elif card["kind"] == "resume":
             argv = card.get("argv") or ["resume", "--run", f"runs/{name}"]
@@ -762,12 +838,12 @@ class Assistant:
             msg = t(lang, "resumed", name=name, pid=pid)
         else:
             msg = t(lang, "stopped", name=name) if self.runs.stop(name) else t(lang, "was_not_running", name=name)
-        with self.lock:
+        with self.lock, self.store.edit(conv_id) as conv:
             if name not in conv.runs:
-                conv.runs.append(name)  # A run stopped or resumed here now belongs to this conversation too.
-                conv.seen[name] = len(read_messages(self.runs.dir / name))  # Show only messages from now on.
-            conv.history.append({"role": "assistant", "text": msg})
-            self.store.save(conv)
+                conv.runs.append(name)
+                # A new run: all its messages. A run stopped or resumed here: only messages from now on.
+                conv.seen[name] = 0 if card["kind"] == "start" else len(read_messages(self.runs.dir / name))
+            conv.history.append({"role": "assistant", "text": msg, "via": self.origin})
         return msg
 
 
@@ -942,9 +1018,20 @@ def make_handler(assistant: Assistant, code: str | None = None, link: str | None
                 self._json([{"id": c.id, "title": c.title, "updated": c.updated, "runs": c.runs}
                             for c in assistant.store.list() if c.history])
             elif url.path == "/api/history":
-                c = assistant.store.chats.get(q.get("chat", ""))
-                self._json({"history": c.history if c else [], "backend": assistant.backend,
-                            "chat": c.id if c else None, "title": c.title if c else ""})
+                # The page asks every few seconds for the entries after the ones it has (`after`), so a message
+                # typed on another device or in the terminal, and messages from runs, appear on every device.
+                chat = q.get("chat") or None
+                if chat:
+                    assistant.sync(chat, "en" if q.get("lang") == "en" else "zh")
+                c = assistant.store.find(chat)
+                history = c.history if c else []
+                try:
+                    after = max(0, int(q.get("after", "0")))
+                except ValueError:
+                    after = 0
+                self._json({"history": history[after:], "total": len(history), "backend": assistant.backend,
+                            "chat": c.id if c else None, "title": c.title if c else "",
+                            "answered": [h["card"]["id"] for h in history if h.get("card", {}).get("used")]})
             elif url.path == "/api/file":
                 name, rel = q.get("run", ""), q.get("path", "")
                 path = assistant.runs.result_file(name, rel)
@@ -963,7 +1050,7 @@ def make_handler(assistant: Assistant, code: str | None = None, link: str | None
             elif url.path == "/api/runs":
                 names = assistant.runs.names()
                 if q.get("all") != "1":
-                    c = assistant.store.chats.get(q.get("chat", ""))
+                    c = assistant.store.find(q.get("chat"))
                     names = [n for n in names if c and n in c.runs]
                 self._json([assistant.runs.status(n) for n in names])
             else:
@@ -978,7 +1065,8 @@ def make_handler(assistant: Assistant, code: str | None = None, link: str | None
             if self.path == "/api/chat":
                 self._json(assistant.message(str(body.get("text", "")), _lang(body), body.get("chat") or None))
             elif self.path == "/api/confirm":
-                self._json({"reply": assistant.confirm(str(body.get("id", "")), _lang(body))})
+                self._json({"reply": assistant.confirm(str(body.get("id", "")), _lang(body),
+                                                       str(body.get("chat") or "") or None)})
             else:
                 self._send(404, b"not found", "text/plain")
 

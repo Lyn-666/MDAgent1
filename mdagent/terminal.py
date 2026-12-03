@@ -6,10 +6,13 @@
 The terminal mode uses the same assistant as the web page (chat.py): the same
 steps, the same structure check, and the same confirmation before anything
 starts, stops or resumes. Conversations are saved in runs/.chats/, so the web
-page shows them too.
+page shows them too, and the terminal shows what was typed on the web page (on
+any device) in the same conversation. /chats and /open continue a conversation
+that was started on the web page; /confirm answers a proposal made there.
 
 Commands that start with "/" are handled by MDAgent itself and do not use the
-language model, so they cost no tokens: /runs, /new, /help, /quit.
+language model, so they cost no tokens: /runs, /chats, /open, /confirm, /new,
+/help, /quit.
 """
 
 from __future__ import annotations
@@ -28,6 +31,9 @@ TEXT = {
                 "  /runs  列出这个项目的运行：状态、最近的进度和结果文件夹\n"
                 "  /last  在可以翻页的窗口里看上一条回复（长回复用它看全；按 q 回来）\n"
                 "  /report [运行名]  在翻页窗口里看结果报告（不写运行名就看最近的运行）\n"
+                "  /chats 列出所有对话（也包括在网页、手机上开始的）\n"
+                "  /open 编号  接着这个对话说（网页和手机上看到的是同一个对话）\n"
+                "  /confirm  回答这个对话里还没回答的提议（例如在手机上提出的）\n"
                 "  /new   开始一个新对话（不同的案例用不同的对话）\n"
                 "  /quit  退出（正在跑的模拟不会停）\n"
                 "其他输入都发给语言模型，例如：“用 181L，看苯周围的口袋，开发测试，有问题也继续”。",
@@ -38,6 +44,10 @@ TEXT = {
         "plain_md": "普通 MD 每条 {ns:g} ns", "no_runs": "还没有运行。", "states": {"running": "运行中", "finished": "已完成", "stopped": "已停止",
                                             "failed": "出错"},
         "folder": "结果文件在电脑“{host}”的 {folder}（{n} 个文件）",
+        "elsewhere": "你（在网页或其他设备上）> ", "no_chats": "还没有对话。", "current": "  ← 当前",
+        "opened": "已打开对话“{title}”。最近的内容：", "bad_open": "用法：/open 编号（编号见 /chats）",
+        "open_card": "这个对话里有一个还没回答的提议。输入 /confirm 回答它。", "no_card": "这个对话里没有待回答的提议。",
+        "untitled": "（无标题）",
     },
     "en": {
         "hello": "MDAgent in the terminal (language model: {backend}). Say in one sentence what to run, then press "
@@ -46,6 +56,9 @@ TEXT = {
                 "  /runs  list the runs of this project: state, latest progress and result folder\n"
                 "  /last  read the last reply in a window you can page through (for long replies; q to return)\n"
                 "  /report [run]  read the result report in that window (without a name: the latest run)\n"
+                "  /chats list all conversations (also those started on the web page or a phone)\n"
+                "  /open N  continue conversation N (the web page and the phone show the same conversation)\n"
+                "  /confirm  answer an open proposal of this conversation (for example one made on the phone)\n"
                 "  /new   start a new conversation (use one conversation per case)\n"
                 "  /quit  leave (running simulations go on)\n"
                 "Everything else goes to the language model, for example: \"use 181L, the pocket around benzene, "
@@ -59,6 +72,10 @@ TEXT = {
         "plain_md": "plain MD {ns:g} ns per replica", "no_runs": "No runs yet.", "states": {"running": "running", "finished": "finished", "stopped": "stopped",
                                              "failed": "failed"},
         "folder": "Result files on computer '{host}' in {folder} ({n} files)",
+        "elsewhere": "you (web page or other device)> ", "no_chats": "No conversations yet.", "current": "  <- current",
+        "opened": "Opened conversation \"{title}\". Recent entries:", "bad_open": "Usage: /open N (numbers from /chats)",
+        "open_card": "This conversation has an open proposal. Type /confirm to answer it.",
+        "no_card": "This conversation has no open proposal.", "untitled": "(no title)",
     },
 }
 
@@ -111,35 +128,125 @@ def page(text: str) -> None:
     pydoc.pager(text)
 
 
-def _watch_run_messages(assistant, state: dict, lang: str, out, stop: threading.Event,
-                        every_s: float = 20.0) -> None:
-    """Print messages that runs write while the user is not typing (a suggestion, results ready ...).
-    Nothing is printed while the pager is open (state["paging"]); the messages come after it."""
+def _open_card(conv) -> dict | None:
+    """The newest proposal of the conversation that nobody has answered yet."""
+    for h in reversed(conv.history if conv else []):
+        if h.get("card") and not h["card"].get("used"):
+            return h["card"]
+    return None
+
+
+def _show_entry(h: dict, own: bool, T: dict, out, lead: str = "") -> None:
+    if h["role"] == "user":
+        out(lead + (T["you"] if own else T["elsewhere"]) + h["text"])
+    else:
+        out(lead + T["agent"] + h["text"])
+
+
+def _show_new(assistant, state: dict, lang: str, out, lead: str = "") -> None:
+    """Print the entries of the conversation that came from elsewhere (web page, phone, runs) since the last look.
+    The entries this terminal wrote itself were printed when they were made."""
+    T = TEXT[lang]
+    with state["print_lock"]:
+        if not state.get("chat"):
+            return
+        assistant.sync(state["chat"], lang)
+        conv = assistant.store.find(state["chat"])
+        if conv is None:
+            return
+        new, state["seen"] = conv.history[state["seen"]:], len(conv.history)
+        for h in new:
+            if h.get("via") == assistant.origin:
+                continue
+            _show_entry(h, False, T, out, lead)
+            if h["role"] == "assistant":
+                state["last"] = h["text"]
+            if h.get("card") and not h["card"].get("used"):
+                show_card(h["card"], lang, out)
+                out(T["open_card"])
+
+
+def _watch(assistant, state: dict, lang: str, out, stop: threading.Event, every_s: float = 5.0) -> None:
+    """Print, while the user is not typing, what arrives from elsewhere: messages of runs (a suggestion, results
+    ready ...) and what was typed on the web page or a phone in this conversation. Nothing is printed while the
+    pager is open (state["paging"]) or while this terminal waits for the language model; it comes after."""
     while not stop.wait(every_s):
-        if state.get("paging"):
+        if state.get("paging") or state.get("busy"):
             continue
-        for m in assistant.sync(state.get("chat"), lang):
-            out("\n" + TEXT[lang]["agent"] + m["text"])
-            state["last"] = m["text"]
+        try:
+            _show_new(assistant, state, lang, out, "\n")
+        except Exception:
+            pass   # A file that is being written; the next look gets it.
 
 
 def run_terminal(assistant, lang: str = "zh", read: Callable[[str], str] = input,
-                 out: Callable[[str], None] = print, watch_every_s: float = 20.0,
+                 out: Callable[[str], None] = print, watch_every_s: float = 5.0,
                  pager: Callable[[str], None] = page) -> int:
     """Talk with the assistant in the terminal until /quit, Ctrl+D or Ctrl+C."""
     T = TEXT[lang]
     if read is input:
         _enable_line_editing()
     out(T["hello"].format(backend=BACKEND_NAMES.get(assistant.backend, assistant.backend)))
-    state = {"chat": None, "last": ""}
+    state = {"chat": None, "last": "", "seen": 0, "print_lock": threading.RLock()}
+
+    def answer_card(card: dict) -> None:
+        while True:   # A command such as /runs or /last is done first; then the question comes again.
+            answer = read(T[f"ask_{card['kind']}"] + T["yes_no"]).strip().lower()
+            if not (answer.startswith("/") and local(answer)):
+                break
+        state["busy"] = True
+        try:
+            if answer in ("y", "yes", "是", "好", "开始", "继续", "停止"):
+                out(T["agent"] + assistant.confirm(card["id"], lang, card.get("chat") or state["chat"]))
+            else:
+                assistant.decline(card["id"], card.get("chat") or state["chat"])
+                out(T["not_done"])
+        finally:
+            state["busy"] = False
+
+    def chats() -> list:
+        return [c for c in assistant.store.list() if c.history]
 
     def local(text: str) -> bool:
         """Commands that need no language model. Returns True if `text` was one of them."""
+        word = text.split()[0]
         if text == "/help":
             out(T["help"])
         elif text == "/runs":
             show_runs(assistant, lang, out)
-        elif text.split()[0] == "/report":
+        elif text == "/chats":
+            found = chats()
+            if not found:
+                out(T["no_chats"])
+            for i, c in enumerate(found, 1):
+                out(f"  {i}) {c.title or T['untitled']}  ({len(c.runs)} run(s))" +
+                    (T["current"] if c.id == state["chat"] else ""))
+        elif word == "/open":
+            found, parts = chats(), text.split()
+            if len(parts) != 2 or not parts[1].isdigit() or not 1 <= int(parts[1]) <= len(found):
+                out(T["bad_open"])
+            else:
+                c = found[int(parts[1]) - 1]
+                with state["print_lock"]:
+                    state["chat"] = c.id
+                    assistant.sync(c.id, lang)
+                    c = assistant.store.find(c.id)
+                    out(T["opened"].format(title=c.title or T["untitled"]))
+                    for h in c.history[-6:]:
+                        _show_entry(h, h.get("via") == assistant.origin, T, out, "  ")
+                        if h["role"] == "assistant":
+                            state["last"] = h["text"]
+                    state["seen"] = len(c.history)
+                    if _open_card(c):
+                        out(T["open_card"])
+        elif text == "/confirm":
+            card = _open_card(assistant.store.find(state["chat"]))
+            if card is None:
+                out(T["no_card"])
+            else:
+                show_card(card, lang, out)
+                answer_card(card)
+        elif word == "/report":
             names = assistant.runs.names()
             parts = text.split()
             name = parts[1] if len(parts) > 1 else (max(names, key=lambda n: (assistant.runs.dir / n).stat().st_mtime)
@@ -166,13 +273,10 @@ def run_terminal(assistant, lang: str = "zh", read: Callable[[str], str] = input
             return False
         return True
     stop = threading.Event()
-    threading.Thread(target=_watch_run_messages, args=(assistant, state, lang, out, stop, watch_every_s),
-                     daemon=True).start()
+    threading.Thread(target=_watch, args=(assistant, state, lang, out, stop, watch_every_s), daemon=True).start()
     try:
         while True:
-            for m in assistant.sync(state["chat"], lang):
-                out(T["agent"] + m["text"])
-                state["last"] = m["text"]
+            _show_new(assistant, state, lang, out)
             text = read("\n" + T["you"]).strip()
             if not text:
                 continue
@@ -181,26 +285,23 @@ def run_terminal(assistant, lang: str = "zh", read: Callable[[str], str] = input
             if local(text):
                 continue
             if text == "/new":
-                state["chat"] = None
+                state["chat"], state["seen"] = None, 0
                 out(T["new_chat"])
                 continue
             out(T["thinking"])
-            r = assistant.message(text, lang, state["chat"])
+            state["busy"] = True
+            try:
+                _show_new(assistant, state, lang, out)   # What arrived just before, so that the order stays right.
+                r = assistant.message(text, lang, state["chat"])
+            finally:
+                state["busy"] = False
             state["chat"] = r["chat"]
             out(T["agent"] + r["reply"])
             state["last"] = r["reply"]
             card = r.get("card")
             if card:
                 show_card(card, lang, out)
-                while True:   # A command such as /runs or /last is done first; then the question comes again.
-                    answer = read(T[f"ask_{card['kind']}"] + T["yes_no"]).strip().lower()
-                    if not (answer.startswith("/") and local(answer)):
-                        break
-                if answer in ("y", "yes", "是", "好", "开始", "继续", "停止"):
-                    out(T["agent"] + assistant.confirm(card["id"], lang))
-                else:
-                    assistant.pending.pop(card["id"], None)
-                    out(T["not_done"])
+                answer_card(card)
     except (EOFError, KeyboardInterrupt):
         out("")
     stop.set()
