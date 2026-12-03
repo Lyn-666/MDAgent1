@@ -330,20 +330,20 @@ def _choose(question: str, options: list[tuple[str, str]], default: str | None,
 
 def start(root: Path, backend: str | None = None, ui: str | None = None, lang: str | None = None,
           port: int = 8765, open_browser: bool = True, read: Callable[[str], str] = input,
-          out: Callable[[str], None] = print, network: bool | None = None) -> int:
+          out: Callable[[str], None] = print, network: bool | None = None, tunnel: bool | None = None) -> int:
     """Ask for the interface language, the language model and the interface, then open it.
 
     Choices given as arguments are not asked. The last choices are remembered in
     runs/.chats/start.json and offered as defaults.
     """
     try:
-        return _start(root, backend, ui, lang, port, open_browser, read, out, network)
+        return _start(root, backend, ui, lang, port, open_browser, read, out, network, tunnel)
     except (EOFError, KeyboardInterrupt):
         out("")
         return 1
 
 
-def _start(root, backend, ui, lang, port, open_browser, read, out, network=None) -> int:
+def _start(root, backend, ui, lang, port, open_browser, read, out, network=None, tunnel=None) -> int:
     from .chat import Assistant, Runs, serve
 
     saved_path = root / "runs" / ".chats" / "start.json"
@@ -390,18 +390,25 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None)
                       ("terminal", "终端（就在这个窗口里）" if zh else "Terminal (in this window)")],
                      saved.get("ui"), read, out)
 
-    if ui == "web" and network is None:
-        network = _choose("只在这台电脑上打开网页，还是也让同一网络里的手机、其他电脑打开？" if zh else
-                          "Open the web page only on this computer, or also on phones and other computers in the same "
-                          "network?",
-                          [("local", "只在这台电脑上" if zh else "Only this computer"),
-                           ("network", "也让手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
-                            "Also phones and other computers (with the link or QR code shown in the terminal)")],
-                          "network" if saved.get("network") else "local", read, out) == "network"
+    if ui == "web" and network is None and tunnel is None:
+        before = saved.get("access") or ("network" if saved.get("network") else "local")
+        access = _choose("谁可以打开网页？" if zh else "Who may open the web page?",
+                         [("local", "只有这台电脑" if zh else "Only this computer"),
+                          ("network", "也让同一网络里的手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
+                           "Also phones and other computers in the same network (with the link or QR code shown in "
+                           "the terminal)"),
+                          ("tunnel", "在任何地方都能打开，包括手机用流量（经过 Cloudflare 隧道，HTTPS 加密，凭链接里的"
+                           "口令进入）" if zh else
+                           "From anywhere, also a phone on mobile data (through a Cloudflare tunnel, HTTPS, with the "
+                           "access code in the link)")],
+                         before, read, out)
+        network, tunnel = access == "network", access == "tunnel"
+    network, tunnel = bool(network), bool(tunnel)
 
     saved_path.parent.mkdir(parents=True, exist_ok=True)
-    saved_path.write_text(json.dumps({"lang": lang, "backend": backend, "ui": ui, "network": bool(network)}))
+    saved_path.write_text(json.dumps({"lang": lang, "backend": backend, "ui": ui, "network": network,
+                                      "access": "tunnel" if tunnel else "network" if network else "local"}))
     if ui == "web":
-        serve(root, backend, port, open_browser=open_browser, network=bool(network))
+        serve(root, backend, port, open_browser=open_browser, network=network, tunnel=tunnel)
         return 0
     return run_terminal(Assistant(root=root, backend=backend, runs=Runs(root), ui="terminal"), lang, read, out)

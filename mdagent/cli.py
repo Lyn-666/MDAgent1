@@ -1104,6 +1104,10 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--network", action="store_true", default=None,
                     help="Also let phones and other computers in the same network open the web page, with an "
                          "access link (and QR code) shown in the terminal.")
+    st.add_argument("--tunnel", action="store_true", default=None,
+                    help="Also let a phone or computer anywhere (mobile data too) open the web page, through a free "
+                         "Cloudflare quick tunnel (HTTPS) and the access link shown in the terminal. Downloads "
+                         "cloudflared once if it is missing.")
     st.set_defaults(func=cmd_start)
 
     c = sub.add_parser("chat", help="Talk with MDAgent: a local web page, or the terminal with --terminal.")
@@ -1117,6 +1121,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--network", action="store_true", default=None,
                     help="Also let phones and other computers in the same network open the web page, with an "
                          "access link (and QR code) shown in the terminal.")
+    c.add_argument("--tunnel", action="store_true", default=None,
+                   help="Also open the web page from anywhere through a Cloudflare quick tunnel (see start --tunnel).")
     c.set_defaults(func=cmd_chat)
 
     a = sub.add_parser("ask", help="Describe the run in one sentence. The language model turns it into settings; "
@@ -1153,7 +1159,8 @@ def cmd_chat(args) -> int:
         root = Path.cwd()
         assistant = Assistant(root=root, backend=backends.choose(args.backend), runs=Runs(root), ui="terminal")
         return run_terminal(assistant, args.lang)
-    serve(Path.cwd(), args.backend, args.port, open_browser=not args.no_browser, network=bool(args.network))
+    serve(Path.cwd(), args.backend, args.port, open_browser=not args.no_browser, network=bool(args.network),
+          tunnel=bool(args.tunnel))
     return 0
 
 
@@ -1346,7 +1353,7 @@ def cmd_start(args) -> int:
     from .terminal import start
 
     return start(Path.cwd(), args.backend, args.ui, args.lang, args.port, open_browser=not args.no_browser,
-                 network=args.network)
+                 network=args.network, tunnel=args.tunnel)
 
 
 def cmd_fetch(args) -> int:

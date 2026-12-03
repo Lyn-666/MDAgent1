@@ -929,9 +929,24 @@ FORBIDDEN_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" c
 the QR code there.</p></body>"""
 
 
+PROXY_HEADERS = ("Cf-Connecting-Ip", "Cf-Ray", "Cf-Visitor", "X-Forwarded-For", "X-Forwarded-Proto", "X-Real-Ip",
+                 "Forwarded")
+
+
+def through_proxy(headers) -> bool:
+    """The request came through a tunnel or proxy (Cloudflare, nginx ...), so it is from another device."""
+    return any(headers.get(h) for h in PROXY_HEADERS)
+
+
+def https_proxy(headers) -> bool:
+    return "https" in (headers.get("Cf-Visitor") or "") or (headers.get("X-Forwarded-Proto") or "") == "https"
+
+
 def make_handler(assistant: Assistant, code: str | None = None, link: str | None = None):
     """code: the access code that other devices need (None: only this computer can connect)."""
     class Handler(BaseHTTPRequestHandler):
+        access_link = link   # serve() sets the tunnel link here when there is one.
+
         def log_message(self, *args):  # Keep the terminal quiet.
             pass
 
@@ -980,8 +995,10 @@ def make_handler(assistant: Assistant, code: str | None = None, link: str | None
             self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
         def _allowed(self, query_code: str = "") -> bool:
-            """This computer always; another device only with the access code (link or cookie)."""
-            if is_local(self.client_address[0]):
+            """This computer always; another device only with the access code (link or cookie).
+            A request through a tunnel or proxy also comes from 127.0.0.1; its forwarding headers show that it
+            comes from another device."""
+            if is_local(self.client_address[0]) and not through_proxy(self.headers):
                 return True
             if code is None:
                 return False
@@ -1005,15 +1022,17 @@ def make_handler(assistant: Assistant, code: str | None = None, link: str | None
             if url.path == "/" and "code" in q:
                 # Keep the code in a cookie and take it out of the address bar.
                 self.send_response(303)
+                secure = "; Secure" if https_proxy(self.headers) else ""
                 self.send_header("Set-Cookie", f"{COOKIE}={q['code']}; Path=/; HttpOnly; SameSite=Lax; "
-                                               "Max-Age=31536000")
+                                               f"Max-Age=31536000{secure}")
                 self.send_header("Location", "/")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
             elif url.path == "/":
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif url.path == "/api/access":
-                self._json({"open": code is not None, "link": link, "qr": qr_svg(link) if link else None})
+                self._json({"open": code is not None, "link": self.access_link,
+                            "qr": qr_svg(self.access_link) if self.access_link else None})
             elif url.path == "/api/chats":
                 self._json([{"id": c.id, "title": c.title, "updated": c.updated, "runs": c.runs}
                             for c in assistant.store.list() if c.history])
@@ -1086,19 +1105,37 @@ def print_network_access(link: str) -> None:
     print("要换一个新口令，删除 runs/.chats/access_code 后重新启动。\n")
 
 
+def print_tunnel_access(link: str) -> None:
+    print("\nFrom anywhere (also a phone on mobile data), open the chat with this link")
+    print("（在任何地方，包括用手机流量，都可以用这个链接打开对话）：")
+    print("  " + link)
+    drawing = qr_text(link)
+    if drawing:
+        print(drawing)
+    print("The link goes through Cloudflare (HTTPS). Anyone with the whole link can use the chat and start or stop")
+    print("runs, so do not share it. The address changes at every start. For a new access code, delete")
+    print("runs/.chats/access_code and start again. Large downloads (trajectories) can be slow through the tunnel.")
+    print("链接经过 Cloudflare 转发（HTTPS 加密）。拿到完整链接的人都能使用对话、启动或停止运行，所以不要外传。")
+    print("每次启动，地址都会变。要换访问口令，删除 runs/.chats/access_code 后重新启动。")
+    print("通过隧道下载大文件（轨迹）可能较慢。\n")
+
+
 class ChatServer(ThreadingHTTPServer):
     # On Windows, SO_REUSEADDR would let this server silently share a port that another program listens on.
     allow_reuse_address = not oscompat.WINDOWS
 
 
-def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False) -> None:
-    """network: also accept other devices in the local network (phone, another computer), with an access code."""
+def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False,
+          tunnel: bool = False) -> None:
+    """network: also accept other devices in the local network (phone, another computer), with an access code.
+    tunnel: also open the page from anywhere through a Cloudflare quick tunnel (tunnel.py), with the access code."""
     backend = backends.choose(backend)
     assistant = Assistant(root=root, backend=backend, runs=Runs(root))
-    code = access_code(root) if network else None
+    code = access_code(root) if (network or tunnel) else None
     link = f"http://{network_address()}:{port}/?code={code}" if network else None
+    handler = make_handler(assistant, code, link)
     try:
-        server = ChatServer(("0.0.0.0" if network else "127.0.0.1", port), make_handler(assistant, code, link))
+        server = ChatServer(("0.0.0.0" if network else "127.0.0.1", port), handler)
     except OSError as e:
         # Windows reports a busy port as WSAEADDRINUSE (10048) or, for an exclusive one, WSAEACCES (10013).
         if e.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(e, "winerror", None) not in (10048, 10013):
@@ -1113,6 +1150,18 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
     print("Runs keep going when you close the page or stop this server (Ctrl+C).")
     if network:
         print_network_access(link)
+    opened = None
+    if tunnel:
+        from .tunnel import Tunnel
+
+        print("Opening a Cloudflare tunnel (开启 Cloudflare 隧道) ...")
+        try:
+            opened = Tunnel(port)
+            handler.access_link = f"{opened.url}/?code={code}"   # The "Open on phone" button shows this link.
+            print_tunnel_access(handler.access_link)
+        except Exception as e:
+            print(f"The tunnel could not be opened (隧道没有打开): {e}\n"
+                  "The page still works on this computer" + (" and in the local network." if network else "."))
     if open_browser:
         import webbrowser
         webbrowser.open(url)
@@ -1120,3 +1169,6 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nChat server stopped. Running simulations go on.")
+    finally:
+        if opened:
+            opened.stop()

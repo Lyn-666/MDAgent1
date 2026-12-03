@@ -74,7 +74,7 @@ def test_start_asks_and_remembers_the_choices(project, monkeypatch):
     # English, the second backend (codex), terminal; then leave at once.
     assert start(project, read=_scripted(["2", "2", "2", "/quit"]), out=out.append) == 0
     assert json.loads((project / "runs" / ".chats" / "start.json").read_text()) == \
-        {"lang": "en", "backend": "codex", "ui": "terminal", "network": False}
+        {"lang": "en", "backend": "codex", "ui": "terminal", "network": False, "access": "local"}
     assert any("language model: ChatGPT" in line for line in out)
     out.clear()
     # Next time Enter keeps the saved choices.
@@ -217,7 +217,8 @@ def test_start_asks_whether_other_devices_may_open_the_page(project, monkeypatch
 
     monkeypatch.setattr(backends, "available", lambda: ["claude"])
     seen = {}
-    monkeypatch.setattr(chat, "serve", lambda root, backend, port, open_browser, network: seen.update(network=network))
+    monkeypatch.setattr(chat, "serve", lambda root, backend, port, open_browser, network, tunnel:
+                        seen.update(network=network, tunnel=tunnel))
     # Chinese, web page, also other devices.
     assert start(project, read=_scripted(["1", "1", "2"]), out=lambda s: None) == 0
     assert seen["network"] is True
@@ -227,6 +228,13 @@ def test_start_asks_whether_other_devices_may_open_the_page(project, monkeypatch
     assert seen["network"] is True
     start(project, ui="web", lang="zh", network=False, read=_scripted([]), out=lambda s: None)
     assert seen["network"] is False
+    # The third choice: from anywhere, through the tunnel; remembered too.
+    start(project, read=_scripted(["", "", "3"]), out=lambda s: None)
+    assert seen == {"network": False, "tunnel": True}
+    start(project, read=_scripted(["", "", ""]), out=lambda s: None)
+    assert seen == {"network": False, "tunnel": True}
+    start(project, ui="web", lang="zh", network=True, read=_scripted([]), out=lambda s: None)
+    assert seen == {"network": True, "tunnel": False}
 
 
 def test_terminal_follows_a_conversation_from_the_web_page(project):

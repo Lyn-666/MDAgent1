@@ -608,3 +608,41 @@ def test_page_gets_only_new_entries_and_answered_cards(project):
         assert get("/api/history?chat=../../etc&after=0")["chat"] is None    # only real chat ids are read
     finally:
         server.shutdown()
+
+
+# ---------------------------------------------------------------- the tunnel (requests come from 127.0.0.1)
+
+def test_requests_through_a_tunnel_need_the_access_code(project, monkeypatch):
+    import urllib.request
+
+    server, base = _server(project, monkeypatch, code="s3cret-code-1234567", local=True)
+    tunnel = {"Cf-Connecting-Ip": "203.0.113.5", "Cf-Ray": "abc", "Cf-Visitor": '{"scheme":"https"}'}
+
+    def status(path, headers):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=10).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    import urllib.error
+    try:
+        assert status("/", {}) == 200                               # this computer itself
+        assert status("/", tunnel) == 403                           # the same address, but through Cloudflare
+        assert status("/api/runs", {"X-Forwarded-For": "203.0.113.5"}) == 403
+        assert status("/api/runs", {**tunnel, "Cookie": "mdagent_access=s3cret-code-1234567"}) == 200
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args):
+                return None
+        try:
+            urllib.request.build_opener(NoRedirect).open(
+                urllib.request.Request(base + "/?code=s3cret-code-1234567", headers=tunnel), timeout=10)
+        except urllib.error.HTTPError as e:
+            assert e.code == 303 and "; Secure" in e.headers["Set-Cookie"]   # only sent back over HTTPS
+        else:
+            pytest.fail("the access link must redirect")
+        server.RequestHandlerClass.access_link = "https://a-b-c.trycloudflare.com/?code=s3cret-code-1234567"
+        access = json.loads(urllib.request.urlopen(base + "/api/access", timeout=10).read())
+        assert access["link"].startswith("https://a-b-c.trycloudflare.com") and "<svg" in access["qr"]
+    finally:
+        server.shutdown()

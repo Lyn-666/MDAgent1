@@ -144,6 +144,8 @@ const UI = {
     shortPlaceholder: "告诉我要模拟什么…", tabs: ["对话", "聊天", "运行"], phone: "在手机上打开", close: "关闭",
     accessTitle: "用手机扫码，或在同一网络的其他电脑上打开这个链接：",
     accessNote: "有这个链接的人都能使用对话、启动或停止运行。只在你信任的网络里使用：连接没有加密。",
+    tunnelTitle: "用手机扫码，或在任何地方（包括用手机流量）打开这个链接：",
+    tunnelNote: "链接经过 Cloudflare 转发（HTTPS 加密）。拿到完整链接的人都能使用对话、启动或停止运行，所以不要外传。每次启动，地址都会变。",
     noQr: "（没有安装 qrcode，不能显示二维码。运行 python -m pip install qrcode 后重启。）",
     welcome: "你好。告诉我要模拟什么，例如：“用 Amber，看 181L 里苯周围的口袋，开发测试”。也可以问某个运行的进度，或者让我停止、继续某个运行。每个对话有自己的记录和运行列表；不同的案例可以用不同的对话。运行在后台进行，关掉这个网页也不会停。",
   },
@@ -160,6 +162,8 @@ const UI = {
     shortPlaceholder: "Tell me what to simulate…", tabs: ["Chats", "Chat", "Runs"], phone: "Open on phone", close: "Close",
     accessTitle: "Scan with your phone, or open this link on another computer in the same network:",
     accessNote: "Anyone with this link can use the chat and start or stop runs. Use it only in a network you trust: the connection is not encrypted.",
+    tunnelTitle: "Scan with your phone, or open this link from anywhere (also on mobile data):",
+    tunnelNote: "The link goes through Cloudflare (HTTPS). Anyone with the whole link can use the chat and start or stop runs, so do not share it. The address changes at every start.",
     noQr: "(The qrcode package is missing, so no QR code. Run python -m pip install qrcode and restart.)",
     welcome: "Hello. Tell me what to simulate, for example: “use Amber, look at the pocket around benzene in 181L, development test”. You can also ask how a run is going, or ask me to stop or continue a run. Each chat has its own history and run list; use a separate chat for each case. Runs go on in the background, also when you close this page.",
   },
@@ -211,11 +215,12 @@ for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => sho
 let access = null;
 document.getElementById("phone").onclick = () => {
   if (!access) return;
-  document.getElementById("access-title").textContent = L().accessTitle;
+  const anywhere = (access.link || "").startsWith("https://");
+  document.getElementById("access-title").textContent = anywhere ? L().tunnelTitle : L().accessTitle;
   document.getElementById("access-qr").innerHTML = access.qr || "";
   document.getElementById("access-qr").style.display = access.qr ? "" : "none";
   document.getElementById("access-link").textContent = access.link;
-  document.getElementById("access-note").textContent = L().accessNote + (access.qr ? "" : " " + L().noQr);
+  document.getElementById("access-note").textContent = (anywhere ? L().tunnelNote : L().accessNote) + (access.qr ? "" : " " + L().noQr);
   document.getElementById("access").classList.add("on");
 };
 document.getElementById("access-close").onclick = () => document.getElementById("access").classList.remove("on");
