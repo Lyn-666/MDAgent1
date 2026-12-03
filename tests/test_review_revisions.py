@@ -341,6 +341,8 @@ def test_by_default_the_agent_plans_within_ten_replicas_of_two_microseconds():
     c = args(max_ns=500.0, allow="stop_early")
     resolve_defaults(c)
     assert c.max_ns == 500.0 and _goal_from_args(c).permissions == ["stop_early"]   # the user's words win
+    assert a.user_limits is False and goal.user_limits is False   # the default limits are not the user's
+    assert c.user_limits is True and _goal_from_args(c).user_limits is True
     d = args(replicas=3, max_replicas=2)   # "at most 2 replicas": the run must not start with 3
     resolve_defaults(d)
     assert d.replicas == 2

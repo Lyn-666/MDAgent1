@@ -306,3 +306,28 @@ def test_too_few_changes_names_the_item_and_the_replicas():
                      Limits(max_replicas=10, max_ns=2000, budget_ns=20000, chunk_ns=100))
     assert step.kind == "too_few_changes"
     assert "A:51-A:58 [8, 10, 2]" in step.reason and "A:47-A:51" not in step.reason
+
+
+def test_with_the_users_limits_never_changing_items_run_to_the_limits():
+    """A tester asked for at most 2 replicas of 5 ns; no residue changed state and the run stopped after 1 ns.
+    With the user's limits the agent runs to them (it still stops early when the results are precise)."""
+    from mdagent.allocation import INSUFFICIENT, ItemState, Limits, next_step
+
+    def go(use, max_n, max_ns):
+        lim = Limits(max_replicas=max_n, max_ns=max_ns, budget_ns=max_n * max_ns, chunk_ns=5, use_limits=use)
+        n, ns, look, tests = 2, 1.0, 1, 0
+        for _ in range(20):
+            items = [ItemState(f"ALA{k}", {"C": 0.0}, 0.0, 0.0, [0] * n, False) for k in range(2, 10)]
+            s = next_step(items, n, ns, look, tests, 2.39, 0.05, lim)
+            tests += s.counted
+            if s.action != "continue":
+                return s, n, ns
+            n, ns, look = s.replicas, s.ns, look + 1
+        raise AssertionError("no end")
+
+    s, n, ns = go(False, 2, 5.0)
+    assert s.action == INSUFFICIENT and s.kind == "stuck" and ns == 1.0       # the default: give up early
+    s, n, ns = go(True, 2, 5.0)
+    assert s.action == INSUFFICIENT and s.kind == "budget_used" and (n, ns) == (2, 5.0)
+    s, n, ns = go(True, 4, 3.0)                                                 # at the length limit: replicas
+    assert s.kind == "budget_used" and (n, ns) == (4, 3.0)

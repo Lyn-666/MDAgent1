@@ -324,7 +324,8 @@ def allocation_next(run_dir, state, reports, decisions) -> float:
                     patience_ns=state.loop.no_flip_patience_ns or 0.0,   # None (default): the budget rule only.
                     stop_looks=goal.stop_looks,
                     min_transitions=state.loop.min_flips_per_replica,
-                    t_dist=precision.criterion == "confidence")
+                    t_dist=precision.criterion == "confidence",
+                    use_limits=bool(getattr(goal, "user_limits", False)))
     look = alloc["looks"] + 1
     step = next_step(items, n, ns, look, alloc["tests"], precision.z, goal.precision, limits,
                      state.md.equilibration_ps / 1000.0)

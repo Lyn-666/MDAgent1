@@ -64,6 +64,10 @@ class Limits:
     # Chosen on the synthetic development families (review revision, 2026-11-23). The verdict's t factor still
     # needs the 0.95 test.
     spread_level: float = 0.8
+    # The user set the limits: never give up early on an item (never changed state, or projected far beyond the
+    # budget). Run to the limits, then report with the errors the data give (the user's decision, 2026-12-03:
+    # "at most 2 replicas of 5 ns" stopped after 1 ns and the user asked for the run they had set).
+    use_limits: bool = False
 
 
 @dataclass
@@ -149,7 +153,8 @@ def allocate(items: list, n: int, ns: float, z: float, tolerance: float, max_n: 
 # 8 (2026-11-24): automated burn-in counts a stretch without changes as one sample (uncertainty.indicator_samples),
 #   so it no longer cuts away the part with the changes.
 # 9 (2026-11-24): structure stability stops only when the departure-rate bound reaches its goal (default 10 per µs).
-RULE_VERSION = 9
+# 10 (2026-12-03): when the user set the limits, nothing is given up early; the run goes to the limits.
+RULE_VERSION = 10
 
 
 def stuck_projection(n: int, ns: float, z: float, tolerance: float) -> tuple[float, float, float]:
@@ -194,7 +199,7 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
     max_n, max_ns = limits.max_replicas, limits.max_ns
     spent = n * ns
     aside = {}
-    if ns >= (limits.patience_ns or 0.0):
+    if ns >= (limits.patience_ns or 0.0) and not limits.use_limits:
         # An item that never changed state is set aside only when even the fastest rate consistent with that
         # cannot give enough changes within the rest of the budget (uncertainty.never_changing_hopeless, the same
         # rule as the rounds mode). More budget: more patience.
@@ -205,7 +210,7 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
         cut = max([i.cut_ns for i in items if sum(i.transitions) == 0] or [0.0])
         if never_changing_hopeless(n * max(ns - cut, 0.0), limits.budget_ns - spent, need):
             aside = {i.label: "stuck" for i in items if sum(i.transitions) == 0}
-    if spent >= limits.budget_ns / 4:
+    if spent >= limits.budget_ns / 4 and not limits.use_limits:
         # A projection from very little data is too noisy to give up on: wait for a quarter of the budget.
         for i in items:
             if i.label in aside or i.converged or not (i.transitions and min(i.transitions) >= limits.min_transitions):
@@ -244,7 +249,7 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
     # sampling is proposed for them (or runs, with permission switch_method).
     never = [i for i in active if sum(i.transitions) == 0]
     rest = [i for i in active if sum(i.transitions) > 0]
-    if not planning and never and rest and all(i.converged for i in rest):
+    if not planning and never and rest and all(i.converged for i in rest) and not limits.use_limits:
         for i in never:
             aside[i.label] = "stuck"
         return Step(STOP, n, ns, "every item that changed state is precise enough; "
@@ -266,6 +271,12 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
     new_n, new_ns = n, ns
     if not adequate:
         new_ns = min(max_ns, (4 if last else 2) * ns)
+        if new_ns <= ns + 1e-9:
+            # At the length limit and still too few changes: more replicas are the only way left, within the budget.
+            new_n = min(max_n, int((limits.budget_ns + 1e-9) // max(ns, 1e-9)))
+            if new_n <= n:
+                return Step(INSUFFICIENT, n, ns, "the budget is used up before the precision" + left_out, planning,
+                            "budget_used", aside)
         short = [f"{i.label} {list(i.transitions)}" for i in active
                  if not (i.transitions and min(i.transitions) >= limits.min_transitions)]
         why = (f"too few state changes to trust the errors yet (changes per replica: {'; '.join(short)}; every "
@@ -296,7 +307,9 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
         if hopeless and hope is not None:
             plan = hope                                   # no room for more replicas: go on as the optimistic plan says
         if hopeless and hope is None:
-            if spent < limits.budget_ns / 4:
+            if limits.use_limits:
+                plan = (max_n, max_ns, 0.0)               # the user's limits: run them (the budget check below holds)
+            elif spent < limits.budget_ns / 4:
                 plan = (n, min(max_ns, max(2 * ns, limits.budget_ns / 4 / n)), 0.0)
             else:
                 need = "no allocation within the limits reaches it" if plan is None else \

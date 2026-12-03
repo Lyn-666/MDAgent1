@@ -31,9 +31,9 @@ MDAgent transforms a natural language scientific question into an iterative, evi
 6. **Decide** — Extend trajectories, allocate additional replicas, recommend alternative sampling methods, or stop.
 7. **Report** — Summarize scientific findings, remaining uncertainties, computational costs, and the rationale behind each decision.
 
-By default, MDAgent starts with three short independent replicas and iteratively allocates additional sampling based on the accumulated evidence.
+By default, MDAgent starts with three short independent replicas (never more than the replica limit you give) and iteratively allocates additional sampling based on the accumulated evidence.
 
-The default computational limit is 10 replicas, each with a maximum simulation length of 2 µs. Users can override these limits according to their scientific objectives and available resources.
+The default computational limit is 10 replicas, each with a maximum simulation length of 2 µs. Users can override these limits according to their scientific objectives and available resources. When you set the limits yourself (for example "at most 2 replicas, 5 ns each"), MDAgent may still stop early once the results are precise enough, but it does not give up early: it runs up to your limits and then reports what the data show, with their uncertainty.
 
 ## Supported Scientific Questions
 

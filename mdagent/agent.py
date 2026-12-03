@@ -215,6 +215,10 @@ class Goal:
     # it looks at most stop_looks times (after one planning look) and its intervals are calibrated for that.
     allocation: str = "rounds"
     budget_ns: float = 0.0          # production ns of all replicas together; 0: replicas x max_ns
+    # The user set the length limit (or a total budget) in their own words. Then the agent runs to those limits
+    # before it gives up on items that never changed state (the user's decision, 2026-12-03): it still stops
+    # early when the results are precise enough.
+    user_limits: bool = False
     stop_looks: int = 3
     hold_ps: float = 100.0          # event_seen: the new state must last this long to count as seen.
     seen_in: int = 1                # event_seen: in how many replicas the change must be seen.

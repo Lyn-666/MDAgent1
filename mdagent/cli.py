@@ -228,6 +228,8 @@ def resolve_defaults(args) -> None:
         planned = (getattr(args, "mode", "auto") == "auto" and getattr(args, "sampling", "continue") == "continue"
                    and getattr(args, "quantity", "chi1") != "event")
         args.allocation = "projection" if planned else "rounds"
+    if getattr(args, "user_limits", None) is None:
+        args.user_limits = getattr(args, "max_ns", None) is not None or bool(getattr(args, "budget_ns", 0.0))
     if getattr(args, "max_ns", None) is None:
         args.max_ns = PLANNED_MAX_NS if args.allocation == "projection" else FIXED_MAX_NS
     # The starting number of replicas never exceeds the user's limit ("at most 2 replicas" must not start 3).
@@ -251,6 +253,7 @@ def _goal_from_args(args):
                          criterion=getattr(args, "criterion", "standard_error"),
                          allocation=getattr(args, "allocation", "rounds"),
                          budget_ns=getattr(args, "budget_ns", 0.0) or 0.0,
+                         user_limits=bool(getattr(args, "user_limits", False)),
                          stop_looks=getattr(args, "stop_looks", 3),
                          alpha=getattr(args, "alpha", 0.05),
                          quantity=QUANTITIES[getattr(args, "quantity", "chi1")],
