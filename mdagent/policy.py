@@ -359,7 +359,9 @@ def allocation_next(run_dir, state, reports, decisions) -> float:
         rest = max(limits.budget_ns - n * ns, 0.0)
         why_zh = (f"{', '.join(stuck)} 在所有重复加起来 {n * ns:g} ns 里一次都没有变化。按这个结果，变化最快也只能约每 "
                   f"{1 / rate:.3g} ns 一次（95% 置信上限）；要达到你要的精度，大约需要 {need:.0f} 次变化，也就是还要至少 "
-                  f"{data:.3g} ns，超过了预算 {limits.budget_ns:g} ns 里剩下的 {rest:.3g} ns。再跑普通 MD 也得不到可靠的比例")
+                  f"{data:.3g} ns，超过了预算 {limits.budget_ns:g} ns 里剩下的 {rest:.3g} ns。再跑普通 MD 也得不到可靠的比例。"
+                  f"所以没有把上限跑完，提前停下来省算力。想让普通 MD 继续，上限合计（重复数 × 每条的 ns）至少要 "
+                  f"{n * ns + data:.3g} ns；这是最乐观的下限，实际可能要长得多")
     # Items plain MD cannot answer are set aside on their own: told once, marked for the report, while the
     # other items go on to their precision.
     for d in live:

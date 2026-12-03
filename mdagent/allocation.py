@@ -232,7 +232,8 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
             why = (f"{', '.join(stuck)} never changed state in {n * ns:g} ns of all replicas together; even at the "
                    f"fastest rate that allows (one change per {1 / rate:.3g} ns), the precision needs about {need:.0f} "
                    f"changes, that is {data:.3g} ns more, more than the {rest:.3g} ns left of the budget of "
-                   f"{limits.budget_ns:g} ns")
+                   f"{limits.budget_ns:g} ns. To go on, the limits must allow at least {n * ns + data:.3g} ns in all "
+                   "(replicas x ns per replica); that is the least, the real need can be much larger")
         else:
             why = "the projected cost is far beyond the budget"
         return Step(INSUFFICIENT, n, ns, f"{why}; plain MD cannot answer within the limits", planning,
