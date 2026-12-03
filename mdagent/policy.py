@@ -287,16 +287,6 @@ def recount_tests(actions: list) -> int:
     return n
 
 
-def _nice(x: float) -> float:
-    """Round a suggested length up to a number that is easy to say (one or two leading digits)."""
-    import math
-
-    if x <= 0:
-        return 0.0
-    p = 10 ** math.floor(math.log10(x))
-    return next(m * p for m in (1, 1.5, 2, 3, 4, 5, 6, 8, 10) if m * p >= x - 1e-9)
-
-
 def allocation_next(run_dir, state, reports, decisions) -> float:
     """Projection allocation (allocation.py) in the live loop. Returns the length of the next round (0: stop).
 
@@ -433,13 +423,8 @@ def allocation_next(run_dir, state, reports, decisions) -> float:
             to_es = state.can_switch() and state.enhanced.get("enabled", True)
             d.action = "enhanced_sampling" if to_es else "stalled"
             d.cause = "stalled" if stuck else "insufficient_evidence"
-        from .allocation import least_length
-
-        open_items = [i for i in items if by[i.label].verdict != "ok"]
-        least = least_length(open_items, ns, precision.z, goal.precision, limits.min_transitions) if open_items else 0
         state.notes["allocation_decision"] = {"decision": INSUFFICIENT, "kind": step.kind, "reason": step.reason,
-                                              "look": look, "replicas": n, "ns_per_replica": ns,
-                                              "least_ns_per_replica": _nice(least) if least > ns else 0.0}
+                                              "look": look, "replicas": n, "ns_per_replica": ns}
         record(run_dir, state, Action("plain_md", "insufficient_evidence", True,
                                       f"INSUFFICIENT_EVIDENCE at look {look} ({what}): {step.reason}.", ns),
                f"{name}：第 {look} 次查看（{what}），决定：证据不足（INSUFFICIENT_EVIDENCE）。{why_zh}。"

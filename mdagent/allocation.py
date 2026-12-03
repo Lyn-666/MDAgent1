@@ -193,6 +193,22 @@ def least_length(items: list, ns: float, z: float, tolerance: float, min_transit
     return best
 
 
+def error_length(ns: float, error: float, z: float, tolerance: float) -> float:
+    """Length per replica at which an error measured at `ns` falls to the tolerance (z * error <= tolerance),
+    with errors shrinking as 1 / sqrt(length). For advice only."""
+    if error <= 0 or tolerance <= 0:
+        return ns
+    return ns * max(1.0, (z * error / tolerance) ** 2)
+
+
+def nice_length(x: float) -> float:
+    """Round a suggested length up to a number that is easy to say (one or two leading digits)."""
+    if x <= 0:
+        return 0.0
+    p = 10 ** math.floor(math.log10(x))
+    return next(m * p for m in (1, 1.5, 2, 3, 4, 5, 6, 8, 10) if m * p >= x - 1e-9)
+
+
 def optimistic(item, n: int) -> dict:
     """The item with its spread between replicas at the 95 % lower confidence bound (chi-square, n - 1 degrees of
     freedom). With few replicas the spread itself is a rough number (3 replicas: 2 degrees of freedom), so a

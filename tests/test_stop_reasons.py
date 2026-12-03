@@ -97,13 +97,16 @@ def test_a_failure_is_recorded_as_a_stop_reason(tmp_path):
 def test_plain_md_stop_reasons(tmp_path):
     from mdagent.agent import _post_plain_md_messages
 
-    for decisions, reason in [
-        ([Decision("VAL111", "done", "ok")], "target_reached"),
-        ([Decision("VAL111", "enhanced_sampling", "no flip", cause="stalled"),
-          Decision("LEU84", "enhanced_sampling", "budget", cause="budget_exhausted")], "stalled"),
-        ([Decision("LEU84", "enhanced_sampling", "budget", cause="budget_exhausted")], "budget_exhausted"),
+    stalled_pair = [Decision("VAL111", "enhanced_sampling", "no flip", cause="stalled"),
+                    Decision("LEU84", "enhanced_sampling", "budget", cause="budget_exhausted")]
+    for decisions, reason, done in [
+        ([Decision("VAL111", "done", "ok")], "target_reached", 20.0),
+        (stalled_pair, "stalled", 10.0),            # gave up before the limit: more plain MD would not help
+        (stalled_pair, "budget_exhausted", 20.0),   # the whole limit was run: that is the reason, for every case
+        ([Decision("LEU84", "enhanced_sampling", "budget", cause="budget_exhausted")], "budget_exhausted", 20.0),
     ]:
         state = _state(tmp_path, list(agent.PERMISSIONS))
+        state.rounds_ns = [done]
         state.notes = {}
         _post_plain_md_messages(tmp_path, state, decisions, 0.0)
         assert state.notes["plain_md_outcome"]["reason"] == reason
@@ -135,20 +138,28 @@ def test_enhanced_runs_longer_than_its_budget_only_with_permission(tmp_path, fak
     assert any(a["action"] == "extend_budget" and a["executed"] for a in saved.notes["actions"])
 
 
-def test_a_run_that_used_up_the_users_limits_says_so_and_names_a_length(tmp_path):
-    """A peptide run (2 x 5 ns, the user's limits) ended with 'sampling stalled' and 'raise it to ... ns'.
-    It ran out of budget, and the advice must name a length."""
-    from mdagent.agent import _post_plain_md_messages
+def test_every_run_that_ends_short_names_a_length(tmp_path):
+    """The advice once said 'raise it to ... ns'. Every run that ends without the precision names a length, for
+    items that changed slowly, items that never changed, and in any allocation."""
+    from mdagent.agent import _post_plain_md_messages, suggested_length
+    from mdagent.diagnose import ResidueReport
 
-    state = _state(tmp_path, ["stop_early", "add_replicas"])
-    state.notes = {"allocation_decision": {"decision": "INSUFFICIENT_EVIDENCE", "kind": "budget_used",
-                                           "least_ns_per_replica": 60.0}}
-    decisions = [Decision("ALA2", "stalled", "", cause="stalled"),
-                 Decision("ALA7", "stalled", "", cause="insufficient_evidence")]
-    _post_plain_md_messages(tmp_path, state, decisions, 0.0)
-    assert state.notes["plain_md_outcome"]["reason"] == "budget_exhausted"
-    last = read(tmp_path)[-1]
-    assert "60 ns" in last["zh"] and "60 ns" in last["en"] and "…" not in last["zh"]
+    def rep(num, moves, se):
+        return ResidueReport("A", num, "ALA", list(moves), [], [], 20.0, verdict="not_yet",
+                             standard_error={"H": se, "C": se})
+    reports = [rep(2, [0, 0], 0.01), rep(7, [0, 30], 0.2)]
+    decisions = [Decision("ALA2", "stalled", "", key=("A", 2), cause="stalled"),
+                 Decision("ALA7", "stalled", "", key=("A", 7), cause="insufficient_evidence")]
+    for allocation in ("rounds", "projection"):
+        state = _state(tmp_path, ["stop_early", "add_replicas"])
+        state.goal["allocation"] = allocation
+        state.notes = {}
+        longer = suggested_length(state, reports, ["ALA2", "ALA7"])
+        assert longer > 20.0
+        _post_plain_md_messages(tmp_path, state, decisions, 0.0, reports)
+        assert state.notes["plain_md_outcome"]["reason"] == "budget_exhausted"
+        last = read(tmp_path)[-1]
+        assert f"{longer:g} ns" in last["zh"] and f"{longer:g} ns" in last["en"] and "…" not in last["zh"]
 
 
 def test_least_length_is_the_optimistic_need():
@@ -158,3 +169,17 @@ def test_least_length_is_the_optimistic_need():
     assert abs(least_length([never], 5.0, 1.0, 0.05, 4) - 5.0 * 8 / 3) < 1e-9      # 2 replicas x 4 changes, none seen
     some = ItemState("ALA7", {}, 0, 0, [0, 30], False)
     assert abs(least_length([some], 5.0, 1.0, 0.05, 4) - 5.0 * 4 / 3) < 1e-9       # replica 1 still has none
+
+
+def test_enhanced_sampling_advice_names_the_length_its_errors_need(tmp_path):
+    import json
+
+    from mdagent.agent import _enhanced_length
+    from mdagent.uncertainty import Precision
+
+    (tmp_path / "populations.json").write_text(json.dumps({"residues": [
+        {"residue": "VAL111", "max_standard_error": 0.1}, {"residue": "LEU84", "max_standard_error": 0.01}]}))
+    p = Precision(0.05)
+    # 0.1 -> 0.05 needs four times the length (errors shrink as 1/sqrt(length)): 5 ns -> 20 ns.
+    assert _enhanced_length(tmp_path, {"VAL111": "not_yet"}, 5.0, p) == 20
+    assert _enhanced_length(tmp_path / "missing", {"VAL111": "not_yet"}, 5.0, p) == 10   # no data: twice

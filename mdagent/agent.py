@@ -558,7 +558,7 @@ def _diagnose_and_decide(run_dir: Path, state: RunState):
                                 bias_available=state.quantity in BIASABLE,
                                 may_stop=state.allowed("stop_early"), precision=state.precision())
     next_ns = _apply_policy(run_dir, state, reports, decisions, next_ns)
-    _post_plain_md_messages(run_dir, state, decisions, next_ns)
+    _post_plain_md_messages(run_dir, state, decisions, next_ns, reports)
     return reports, decisions, next_ns
 
 
@@ -700,15 +700,48 @@ def _once(run_dir: Path, state: RunState, key: str, zh: str, en: str, kind: str)
     state.save(run_dir)
 
 
-def _advice(state: RunState, run_dir: Path, decisions: list[Decision]) -> tuple[str, str]:
+def suggested_length(state: RunState, reports, labels) -> float:
+    """The least length per replica at which plain MD could answer the open items, at best (0: unknown).
+
+    The same rule for every quantity and every allocation: the state changes every replica and all replicas
+    together still need, at the rates seen so far (allocation.least_length); the error, which shrinks as
+    1 / sqrt(length) (allocation.error_length); and, for structure stability, the watched time the
+    departure-rate bound needs. Rounded up to an easy number. Only advice: the user decides.
+    """
+    from .allocation import ItemState, error_length, least_length, nice_length
+
+    if not reports or state.ns_done <= 0:
+        return 0.0
+    labels = set(labels)
+    open_ = [r for r in reports if r.label in labels]
+    if not open_:
+        return 0.0
+    goal, p, ns = state.the_goal(), state.precision(), state.ns_done
+    n = max(state.n_replicas, 1)
+    need = ns
+    for r in open_:
+        extra = r.extra or {}
+        if extra.get("rate_needs_total_ns"):                       # structure stability: watched time
+            need = max(need, (r.burn_in_ns or 0.0) + extra["rate_needs_total_ns"] / n)
+        tol = goal.stability_tolerance_nm if state.quantity == "structure_stability" else goal.precision
+        if r.transitions and state.quantity not in ("structure_stability", "event_seen"):
+            need = max(need, least_length([ItemState(r.label, {}, 0.0, 0.0, list(r.transitions), False)], ns,
+                                          p.z, tol, state.loop.min_flips_per_replica))
+        errors = [e for e in (r.standard_error or {}).values() if e is not None]
+        if errors and state.quantity != "event_seen":
+            need = max(need, error_length(ns, max(errors), p.z, tol))
+    return nice_length(need) if need > ns * 1.0001 else 0.0
+
+
+def _advice(state: RunState, run_dir: Path, decisions: list[Decision], reports=None) -> tuple[str, str]:
     """What to try next for the items plain MD did not sample, by cause (Chinese, English). Only suggestions:
     the user confirms any change of method, length or number of replicas."""
     name = run_dir.name
     open_ = [d for d in decisions if d.action in ("enhanced_sampling", "stalled", "extend")]
     never = [d.residue for d in open_ if d.cause == "stalled" or d.stalled]
     slow = [d.residue for d in open_ if d.residue not in never]
-    # How long plain MD would need at best (policy.allocation_next, allocation.least_length); else twice the limit.
-    least = (state.notes.get("allocation_decision") or {}).get("least_ns_per_replica") or 0.0
+    # How long plain MD would need at best (suggested_length); without data, twice the limit.
+    least = suggested_length(state, reports, [d.residue for d in open_])
     longer = f"{least:g}" if least else f"{2 * max(state.loop.max_ns, state.ns_done):g}"
     zh, en = [], []
     if least:
@@ -744,11 +777,12 @@ def _advice(state: RunState, run_dir: Path, decisions: list[Decision]) -> tuple[
     return "".join(zh), " ".join(en)
 
 
-def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Decision], next_ns: float) -> None:
+def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Decision], next_ns: float,
+                            reports=None) -> None:
     # With projection allocation the agent has already explained its choice (policy.allocation_next).
     projection = state.the_goal().allocation == "projection"
     stalled = [] if projection else [d.residue for d in decisions if d.stalled]
-    advice_zh, advice_en = _advice(state, run_dir, decisions)
+    advice_zh, advice_en = _advice(state, run_dir, decisions, reports)
     if stalled:
         names = ", ".join(stalled)
         _once(run_dir, state, "stalled",
@@ -761,7 +795,9 @@ def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Deci
         return
     need = [d.residue for d in decisions if d.action in ("enhanced_sampling", "stalled")]
     # Why plain MD stopped. Stalled and not_reachable win over budget: they say that more plain MD would not help.
-    used_up = (state.notes.get("allocation_decision") or {}).get("kind") == "budget_used"
+    # The whole length limit was run (any allocation): the honest reason is the budget, whatever the items did.
+    used_up = ((state.notes.get("allocation_decision") or {}).get("kind") == "budget_used"
+               or state.ns_done >= _decision_loop(state).max_ns - 1e-9)
     reason = ("target_reached" if not need else "budget_exhausted" if used_up else
               "stalled" if any(d.cause == "stalled" for d in decisions) else
               "insufficient_evidence" if any(d.cause == "insufficient_evidence" for d in decisions) else
@@ -1067,11 +1103,28 @@ def _post_outcome(run_dir: Path, outcome: dict, verdicts: dict[str, str], folder
              "use another method for the stalled side chains (for example also bias the motion they are coupled to).",
              "suggestion")
     elif reason == "budget_exhausted":
+        longer = _enhanced_length(folder, open_, ns, precision)
         post(run_dir, f"增强采样停下了，原因是预算用完（每条 {ns:g} ns），还没达到目标：{names}。" + where_zh +
-                      f"要达到误差 {precision.epsilon:g}，可以加长，例如说“把 {run_dir.name} 的增强采样加长到 {2 * ns:g} ns”。",
+                      f"要达到误差 {precision.epsilon:g}，按目前误差缩小的速度，每条至少要约 {longer:g} ns（最乐观的估计），"
+                      f"可以说“把 {run_dir.name} 的增强采样加长到 {longer:g} ns”。",
              f"Enhanced sampling stopped. Stop reason: budget used up ({ns:g} ns per replica) before the goal: "
-             f"{names_en}. " + where_en + f" To reach an error of {precision.epsilon:g}, run longer, for example \"run the "
-             f"enhanced sampling of {run_dir.name} to {2 * ns:g} ns\".", "suggestion")
+             f"{names_en}. " + where_en + f" To reach an error of {precision.epsilon:g}, each replica needs at least "
+             f"about {longer:g} ns at the rate the errors shrink (the most optimistic estimate): say \"run the "
+             f"enhanced sampling of {run_dir.name} to {longer:g} ns\".", "suggestion")
+
+
+def _enhanced_length(folder: Path, open_: dict, ns: float, precision: Precision) -> float:
+    """Suggested enhanced-sampling length per replica: where the largest open error would reach the precision
+    (allocation.error_length), rounded up; twice the length when the errors are not readable."""
+    from .allocation import error_length, nice_length
+
+    try:
+        rows = json.loads((Path(folder) / "populations.json").read_text()).get("residues", [])
+    except (OSError, ValueError):
+        rows = []
+    errs = [r.get("max_standard_error") or 0.0 for r in rows if r.get("residue") in open_]
+    need = max([error_length(ns, e, precision.z, precision.epsilon) for e in errs] or [0.0])
+    return nice_length(need) if need > ns * 1.0001 else nice_length(2 * ns)
 
 
 def record_failure(run_dir: Path, error: BaseException) -> None:
