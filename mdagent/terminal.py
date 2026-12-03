@@ -390,25 +390,56 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None,
                       ("terminal", "终端（就在这个窗口里）" if zh else "Terminal (in this window)")],
                      saved.get("ui"), read, out)
 
-    if ui == "web" and network is None and tunnel is None:
-        before = saved.get("access") or ("network" if saved.get("network") else "local")
-        access = _choose("谁可以打开网页？" if zh else "Who may open the web page?",
-                         [("local", "只有这台电脑" if zh else "Only this computer"),
-                          ("network", "也让同一网络里的手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
-                           "Also phones and other computers in the same network (with the link or QR code shown in "
-                           "the terminal)"),
-                          ("tunnel", "在任何地方都能打开，包括手机用流量（经过 Cloudflare 隧道，HTTPS 加密，凭链接里的"
-                           "口令进入）" if zh else
-                           "From anywhere, also a phone on mobile data (through a Cloudflare tunnel, HTTPS, with the "
-                           "access code in the link)")],
-                         before, read, out)
-        network, tunnel = access == "network", access == "tunnel"
-    network, tunnel = bool(network), bool(tunnel)
+    if network is None and tunnel is None:
+        if ui == "web":
+            question, first = ("谁可以打开网页？" if zh else "Who may open the web page?",
+                               "只有这台电脑" if zh else "Only this computer")
+            before = saved.get("access") or ("network" if saved.get("network") else "local")
+        else:
+            question = ("同时也把这个对话显示成网页吗？（网页和终端是同一个对话，在一处说的话另一处也能看到）" if zh else
+                        "Also show this conversation as a web page? (The page and the terminal show the same "
+                        "conversation.)")
+            first = "不用，只用终端" if zh else "No, only the terminal"
+            before = saved.get("terminal_web") or "none"
+        options = [("none" if ui == "terminal" else "local", first)]
+        if ui == "terminal":
+            options.append(("local", f"只在这台电脑上（http://localhost:{port}）" if zh else
+                            f"Only on this computer (http://localhost:{port})"))
+        options += [("network", "也让同一网络里的手机、其他电脑打开（用终端里显示的链接或二维码）" if zh else
+                     "Also phones and other computers in the same network (with the link or QR code shown in "
+                     "the terminal)"),
+                    ("tunnel", "在任何地方都能打开，包括手机用流量（经过 Cloudflare 隧道，HTTPS 加密，凭链接里的"
+                     "口令进入）" if zh else
+                     "From anywhere, also a phone on mobile data (through a Cloudflare tunnel, HTTPS, with the "
+                     "access code in the link)")]
+        access = _choose(question, options, before, read, out)
+    else:
+        access = "tunnel" if tunnel else "network" if network else ("local" if ui == "web" else "none")
+    network, tunnel = access == "network", access == "tunnel"
 
     saved_path.parent.mkdir(parents=True, exist_ok=True)
-    saved_path.write_text(json.dumps({"lang": lang, "backend": backend, "ui": ui, "network": network,
-                                      "access": "tunnel" if tunnel else "network" if network else "local"}))
+    record = {**saved, "lang": lang, "backend": backend, "ui": ui}
+    if ui == "web":
+        record.update(network=network, access=access)
+    else:
+        record["terminal_web"] = access
+    saved_path.write_text(json.dumps(record))
     if ui == "web":
         serve(root, backend, port, open_browser=open_browser, network=network, tunnel=tunnel)
         return 0
-    return run_terminal(Assistant(root=root, backend=backend, runs=Runs(root), ui="terminal"), lang, read, out)
+    page = None
+    if access != "none":
+        from .chat import WebPage, open_page
+
+        try:
+            page = WebPage(*open_page(root, backend, port, network, tunnel, say=out))
+            out("网页和这个终端是同一个对话。离开终端（/quit）时，网页也会关闭；正在跑的模拟不受影响。\n" if zh else
+                "The web page and this terminal show the same conversation. The page closes when you leave the "
+                "terminal (/quit); running simulations go on.\n")
+        except SystemExit as e:
+            out(f"{e}\n" + ("网页没有打开，只用终端。" if zh else "No web page; only the terminal."))
+    try:
+        return run_terminal(Assistant(root=root, backend=backend, runs=Runs(root), ui="terminal"), lang, read, out)
+    finally:
+        if page:
+            page.stop()

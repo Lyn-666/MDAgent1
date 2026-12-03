@@ -71,14 +71,14 @@ def test_terminal_conversation_is_shared_with_the_web_page(project):
 def test_start_asks_and_remembers_the_choices(project, monkeypatch):
     monkeypatch.setattr(backends, "available", lambda: ["claude", "codex"])
     out = []
-    # English, the second backend (codex), terminal; then leave at once.
-    assert start(project, read=_scripted(["2", "2", "2", "/quit"]), out=out.append) == 0
+    # English, the second backend (codex), terminal, no web page; then leave at once.
+    assert start(project, read=_scripted(["2", "2", "2", "1", "/quit"]), out=out.append) == 0
     assert json.loads((project / "runs" / ".chats" / "start.json").read_text()) == \
-        {"lang": "en", "backend": "codex", "ui": "terminal", "network": False, "access": "local"}
+        {"lang": "en", "backend": "codex", "ui": "terminal", "terminal_web": "none"}
     assert any("language model: ChatGPT" in line for line in out)
     out.clear()
     # Next time Enter keeps the saved choices.
-    start(project, read=_scripted(["", "", "", "/quit"]), out=out.append)
+    start(project, read=_scripted(["", "", "", "", "/quit"]), out=out.append)
     assert any("language model: ChatGPT" in line for line in out)
 
 
@@ -266,3 +266,29 @@ def test_terminal_follows_a_conversation_from_the_web_page(project):
     assert "MDAgent> answer on the web page" in text
     texts = [h["text"] for h in web.store.find(r["chat"]).history]
     assert texts[-2:] == ["next question", "terminal reply"]        # the terminal wrote into the same chat
+
+
+def test_the_terminal_can_also_show_the_web_page(project, monkeypatch):
+    import socket
+    import urllib.error
+    import urllib.request
+
+    monkeypatch.setattr(backends, "available", lambda: ["claude"])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    seen, out = {}, []
+    answers = iter(["2", "2", "2"])   # English, terminal, also a web page on this computer
+
+    def read(prompt=""):
+        if "you>" in prompt:   # The terminal chat runs: the page answers meanwhile.
+            seen["page"] = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10).status
+            return "/quit"
+        return next(answers)
+
+    start(project, port=port, read=read, out=out.append)
+    assert seen["page"] == 200
+    assert any(f"http://localhost:{port}" in line for line in out) and any("same conversation" in line for line in out)
+    with pytest.raises(urllib.error.URLError):                       # closed together with the terminal
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3)
+    assert json.loads((project / "runs" / ".chats" / "start.json").read_text())["terminal_web"] == "local"

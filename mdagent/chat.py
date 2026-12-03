@@ -1125,12 +1125,27 @@ class ChatServer(ThreadingHTTPServer):
     allow_reuse_address = not oscompat.WINDOWS
 
 
-def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False,
-          tunnel: bool = False) -> None:
-    """network: also accept other devices in the local network (phone, another computer), with an access code.
-    tunnel: also open the page from anywhere through a Cloudflare quick tunnel (tunnel.py), with the access code."""
-    backend = backends.choose(backend)
-    assistant = Assistant(root=root, backend=backend, runs=Runs(root))
+class WebPage:
+    """The chat web server, running in a background thread, and its tunnel. stop() ends both."""
+
+    def __init__(self, server: ChatServer, opened=None):
+        self.server, self.tunnel = server, opened
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        if self.tunnel:
+            self.tunnel.stop()
+
+
+def open_page(root: Path, backend: str, port: int, network: bool = False, tunnel: bool = False,
+              assistant: Assistant | None = None, say=print) -> tuple[ChatServer, object]:
+    """Create the chat server (not yet serving) and, with tunnel, the Cloudflare tunnel; print the links.
+    network: also accept other devices in the local network (phone, another computer), with an access code.
+    tunnel: also open the page from anywhere through a Cloudflare quick tunnel (tunnel.py), with the access code.
+    Raises SystemExit with a clear message when the port is in use."""
+    assistant = assistant or Assistant(root=root, backend=backend, runs=Runs(root))
     code = access_code(root) if (network or tunnel) else None
     link = f"http://{network_address()}:{port}/?code={code}" if network else None
     handler = make_handler(assistant, code, link)
@@ -1140,31 +1155,37 @@ def serve(root: Path, backend: str, port: int, open_browser: bool = True, networ
         # Windows reports a busy port as WSAEADDRINUSE (10048) or, for an exclusive one, WSAEACCES (10013).
         if e.errno not in (errno.EADDRINUSE, errno.EACCES) and getattr(e, "winerror", None) not in (10048, 10013):
             raise
-        how = "close the window it runs in." if oscompat.WINDOWS else "with: pkill -f 'mdagent chat'"
+        how = "close the window it runs in." if oscompat.WINDOWS else "with: pkill -f 'mdagent (chat|start)'"
         raise SystemExit(
             f"error: port {port} is already in use. An older chat server is probably still running.\n"
             f"  Stop it with Ctrl+C in its terminal, or {how}\n"
             f"  Running simulations are not affected. Or start this one on another port: --port {port + 1}")
-    url = f"http://localhost:{port}"
-    print(f"MDAgent chat window: {url}  (language model backend: {backend})")
-    print("Runs keep going when you close the page or stop this server (Ctrl+C).")
+    say(f"MDAgent chat window: http://localhost:{port}  (language model backend: {backend})")
     if network:
         print_network_access(link)
     opened = None
     if tunnel:
         from .tunnel import Tunnel
 
-        print("Opening a Cloudflare tunnel (开启 Cloudflare 隧道) ...")
+        say("Opening a Cloudflare tunnel (开启 Cloudflare 隧道) ...")
         try:
-            opened = Tunnel(port)
+            opened = Tunnel(port, say=say)
             handler.access_link = f"{opened.url}/?code={code}"   # The "Open on phone" button shows this link.
             print_tunnel_access(handler.access_link)
         except Exception as e:
-            print(f"The tunnel could not be opened (隧道没有打开): {e}\n"
-                  "The page still works on this computer" + (" and in the local network." if network else "."))
+            say(f"The tunnel could not be opened (隧道没有打开): {e}\n"
+                "The page still works on this computer" + (" and in the local network." if network else "."))
+    return server, opened
+
+
+def serve(root: Path, backend: str, port: int, open_browser: bool = True, network: bool = False,
+          tunnel: bool = False) -> None:
+    backend = backends.choose(backend)
+    server, opened = open_page(root, backend, port, network, tunnel)
+    print("Runs keep going when you close the page or stop this server (Ctrl+C).")
     if open_browser:
         import webbrowser
-        webbrowser.open(url)
+        webbrowser.open(f"http://localhost:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
