@@ -171,6 +171,28 @@ def stuck_projection(n: int, ns: float, z: float, tolerance: float) -> tuple[flo
     return rate, need, need / rate
 
 
+def least_length(items: list, ns: float, z: float, tolerance: float, min_transitions: int) -> float:
+    """The shortest length per replica at which plain MD could reach the precision, at best (for advice only).
+
+    Two needs per item, the larger counts: every replica must change state min_transitions times, and all
+    replicas together must give the changes the precision needs (uncertainty.changes_needed). Rates come from
+    the changes seen so far; a replica (or an item) without any change uses the fastest rate that zero changes
+    allow (3 per the time watched, 95 %). An optimistic bound: the real need can be much larger.
+    """
+    from .uncertainty import changes_needed
+
+    best = ns
+    for i in items:
+        moves = list(i.transitions or [])
+        n = max(len(moves), 1)
+        for c in moves or [0]:
+            best = max(best, ns * min_transitions / (c if c > 0 else 3.0))
+        need = changes_needed(n, min_transitions, tolerance, z)
+        seen = sum(moves)
+        best = max(best, ns * need / (seen if seen > 0 else 3.0))
+    return best
+
+
 def optimistic(item, n: int) -> dict:
     """The item with its spread between replicas at the 95 % lower confidence bound (chi-square, n - 1 degrees of
     freedom). With few replicas the spread itself is a rough number (3 replicas: 2 degrees of freedom), so a

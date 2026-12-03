@@ -133,3 +133,28 @@ def test_enhanced_runs_longer_than_its_budget_only_with_permission(tmp_path, fak
     assert ns == 8.0 and outcome["reason"] == "target_reached"               # 6 ns budget, extended.
     saved = RunState.load(tmp_path)
     assert any(a["action"] == "extend_budget" and a["executed"] for a in saved.notes["actions"])
+
+
+def test_a_run_that_used_up_the_users_limits_says_so_and_names_a_length(tmp_path):
+    """A peptide run (2 x 5 ns, the user's limits) ended with 'sampling stalled' and 'raise it to ... ns'.
+    It ran out of budget, and the advice must name a length."""
+    from mdagent.agent import _post_plain_md_messages
+
+    state = _state(tmp_path, ["stop_early", "add_replicas"])
+    state.notes = {"allocation_decision": {"decision": "INSUFFICIENT_EVIDENCE", "kind": "budget_used",
+                                           "least_ns_per_replica": 60.0}}
+    decisions = [Decision("ALA2", "stalled", "", cause="stalled"),
+                 Decision("ALA7", "stalled", "", cause="insufficient_evidence")]
+    _post_plain_md_messages(tmp_path, state, decisions, 0.0)
+    assert state.notes["plain_md_outcome"]["reason"] == "budget_exhausted"
+    last = read(tmp_path)[-1]
+    assert "60 ns" in last["zh"] and "60 ns" in last["en"] and "…" not in last["zh"]
+
+
+def test_least_length_is_the_optimistic_need():
+    from mdagent.allocation import ItemState, least_length
+
+    never = ItemState("ALA2", {}, 0, 0, [0, 0], False)
+    assert abs(least_length([never], 5.0, 1.0, 0.05, 4) - 5.0 * 8 / 3) < 1e-9      # 2 replicas x 4 changes, none seen
+    some = ItemState("ALA7", {}, 0, 0, [0, 30], False)
+    assert abs(least_length([some], 5.0, 1.0, 0.05, 4) - 5.0 * 4 / 3) < 1e-9       # replica 1 still has none

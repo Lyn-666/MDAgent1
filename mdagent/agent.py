@@ -707,13 +707,20 @@ def _advice(state: RunState, run_dir: Path, decisions: list[Decision]) -> tuple[
     open_ = [d for d in decisions if d.action in ("enhanced_sampling", "stalled", "extend")]
     never = [d.residue for d in open_ if d.cause == "stalled" or d.stalled]
     slow = [d.residue for d in open_ if d.residue not in never]
+    # How long plain MD would need at best (policy.allocation_next, allocation.least_length); else twice the limit.
+    least = (state.notes.get("allocation_decision") or {}).get("least_ns_per_replica") or 0.0
+    longer = f"{least:g}" if least else f"{2 * max(state.loop.max_ns, state.ns_done):g}"
     zh, en = [], []
+    if least:
+        zh.append(f"要让普通 MD 达到你要的精度，每条至少要跑约 {longer} ns（按目前看到的变化速度做的最乐观估计，实际可能更长）。")
+        en.append(f"For plain MD to reach the precision, each replica needs at least about {longer} ns (the most "
+                  "optimistic estimate from the changes seen so far; the real need may be longer).")
     if slow:
-        zh.append(f"{', '.join(slow)} 在状态之间有来回，只是太慢或各重复不一致：建议用自适应采样再跑（从访问少的状态的帧重新起跑），"
-                  f"可以说“用自适应采样重新跑 {name}”；也可以提高上限，例如说“把 {name} 加长到 … ns”。")
-        en.append(f"{', '.join(slow)} change state, but too slowly or differently between replicas: I suggest adaptive "
-                  f"sampling (restart from frames of rarely visited states), say \"run {name} again with adaptive "
-                  f"sampling\"; or raise the limit, for example \"run {name} to … ns\".")
+        zh.append(f"{', '.join(slow)} 在状态之间有来回，只是太慢或各重复不一致：可以提高上限，例如说“把 {name} 加长到 {longer} ns”；"
+                  f"也可以用自适应采样再跑（从访问少的状态的帧重新起跑），说“用自适应采样重新跑 {name}”。")
+        en.append(f"{', '.join(slow)} change state, but too slowly or differently between replicas: you can raise the "
+                  f"limit, for example \"run {name} to {longer} ns\"; or run it again with adaptive sampling (restart "
+                  f"from frames of rarely visited states): say \"run {name} again with adaptive sampling\".")
     if never and state.quantity in BIASABLE:
         zh.append(f"{', '.join(never)} 一次都没有变化：自适应采样只能从已经见过的状态出发，帮不上忙。建议用增强采样，"
                   f"可以说“用增强采样继续 {name}”。")
@@ -727,9 +734,11 @@ def _advice(state: RunState, run_dir: Path, decisions: list[Decision]) -> tuple[
                       "transition rates and dwell times still come from plain MD only and need changes seen there "
                       "(you can raise the limit).")
     elif never:
-        zh.append(f"{', '.join(never)} 一次都没有变化，这个量还没有增强采样方法。它也可能只有一个稳定状态。")
+        zh.append(f"{', '.join(never)} 一次都没有变化，这个量还没有增强采样方法。它也可能只有一个稳定状态。"
+                  f"能做的是跑得更长，例如说“把 {name} 加长到 {longer} ns”。")
         en.append(f"{', '.join(never)} never changed state, and this quantity has no enhanced sampling method yet. "
-                  "It may also have only one stable state.")
+                  f"It may also have only one stable state. What can help is a longer run, for example "
+                  f"\"run {name} to {longer} ns\".")
     zh.append("这些都要你确认后才会做。")
     en.append("Nothing of this is done without your confirmation.")
     return "".join(zh), " ".join(en)
@@ -752,7 +761,8 @@ def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Deci
         return
     need = [d.residue for d in decisions if d.action in ("enhanced_sampling", "stalled")]
     # Why plain MD stopped. Stalled and not_reachable win over budget: they say that more plain MD would not help.
-    reason = ("target_reached" if not need else
+    used_up = (state.notes.get("allocation_decision") or {}).get("kind") == "budget_used"
+    reason = ("target_reached" if not need else "budget_exhausted" if used_up else
               "stalled" if any(d.cause == "stalled" for d in decisions) else
               "insufficient_evidence" if any(d.cause == "insufficient_evidence" for d in decisions) else
               "not_reachable" if any(d.cause == "not_reachable" for d in decisions) else "budget_exhausted")
