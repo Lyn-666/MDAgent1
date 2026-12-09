@@ -596,7 +596,9 @@ pools, and `experiment_a.robustness` computes the cost per correct answer (mean 
 when false stops exceed 10 %) and the regret (that cost / the best method's cost in the family). Robust: the lowest
 worst-case regret. Cheaper: the lowest geometric-mean regret. Each must hold in at least 95 % of paired bootstrap
 resamples, against every baseline. The baselines now include Doubling-CI (fixed replicas, a look at every doubling
-of the length), which looks as rarely as the agent.
+of the length), which looks as rarely as the agent. "Pilot, then a fixed plan" is an ablation of Auto-MD (its
+projection with one look): it is reported on the same scale but decides nothing. On the development families both
+claims hold (section 3.4 of `docs/architecture.md`); the held-out families decide.
 
 ```bash
 python -m mdagent experiment-a --suite equilibrium,biased_start,two_timescale,hidden_slow_start --trials 30 --seed 1

@@ -14,9 +14,9 @@ The paper makes three claims about the agent (`allocation.next_step`, the projec
    regret over the families is lower than the worst-case regret of every baseline.
 3. **Cheaper.** The agent's geometric-mean regret over the families is lower than that of every baseline.
 
-**Definitions.** The cost per correct answer of a method in a family is its mean compute (ns, equilibration
+**Definitions.** The baselines are the conventional rules of section 2 (Sequential-CI and Doubling-CI). The cost per correct answer of a method in a family is its mean compute (ns, equilibration
 included) divided by its success rate. A method whose false-stop rate is above 10 % gets an infinite cost in that
-family. The regret is this cost divided by the least cost of any method in that family. A family that no method
+family. The regret is this cost divided by the least cost of Auto-MD and the baselines in that family. A family that no method
 answers is left out of the regret and is judged on safety only.
 
 **Decision rule.** A claim holds against a baseline when it holds in at least 95 % of 2000 bootstrap resamples.
@@ -33,12 +33,13 @@ burn-in and the same success criterion.
 | Auto-MD | Starts with 3 replicas. One planning look, then at most 3 looks that may stop. It chooses replicas and length by projection. |
 | Sequential-CI, 4 and 8 replicas | Fixed replicas. A look every 5 ns, with intervals corrected for all those looks. |
 | Doubling-CI, 4 and 8 replicas | Fixed replicas. A look at 5, 10, 20, 40, 80 and 100 ns, with intervals corrected for those looks. |
-| Pilot, then a fixed plan | A 3 × 5 ns pilot, one projection, then that plan run to its end and judged once. |
 
-**Open decision:** the pilot-then-fixed plan uses Auto-MD's own projection with one look. On the development
-families it has a lower cost per correct answer than Auto-MD, but it answers far less often. It is either a
-baseline of claims 2 and 3, or an ablation of Auto-MD that is reported but not part of the claims. The user decides
-before the freeze.
+**Ablation (the user's decision, 2026-12-09).** "Pilot, then a fixed plan" runs a 3 × 5 ns pilot, makes one
+projection with Auto-MD's own rule, runs that plan to its end and judges it once. It is Auto-MD without the repeated
+looks, so it is an ablation, not a baseline. It is reported on the same scale (regret against the best of Auto-MD and
+the baselines), but it does not decide claims 2 and 3. On the development families it shows that the projection is
+where most of the saving comes from, and that the repeated looks buy reliability: it answers in 50 %, 77 % and 50 %
+of the trials, Auto-MD in 97 %, 67 % and 73 %.
 
 Fixed plans of 1, 3, 4, 5 and 8 replicas are scanned over their length for information only. Their best length is
 known only after all trials, so no one can run them in practice.

@@ -98,3 +98,19 @@ def test_suite_runs_every_method_on_every_family():
     arms = set(res["families"]["equilibrium"]["arms"])
     assert {"agent", "doubling_ci_4", "doubling_ci_8", "sequential_ci_8", "pilot_fixed"} <= arms
     assert "Robust" in ea.suite_markdown(res)
+
+
+def test_an_ablation_is_reported_but_decides_nothing():
+    ok, no = "correct_stop", "over_cautious"
+    outs = _outs({
+        "easy": {"agent": ([ok] * 20, 110.0), "base": ([ok] * 20, 200.0), "pilot_fixed": ([ok] * 10 + [no] * 10, 30.0)},
+        "hard": {"agent": ([ok] * 20, 300.0), "base": ([ok] * 20, 700.0), "pilot_fixed": ([ok] * 10 + [no] * 10, 100.0)},
+    })
+    r = ea.robustness(outs, bootstrap=200)
+    assert r["baselines"] == ["base"] and r["ablations"] == ["pilot_fixed"]
+    assert r["point"]["agent"]["worst"] == pytest.approx(1.0)     # the best of agent and baselines, not the ablation
+    assert r["point"]["pilot_fixed"]["worst"] < 1.0               # still reported on the same scale
+    assert r["robust"] and r["cheaper"]
+    assert "(ablation)" in ea.suite_markdown({"robustness": r, "families": {
+        f: {"arms": o["arms"], "summary": {a: {"success_rate": 1.0, "false_stop_rate": 0.0, "compute_ns_median": 1.0}
+                                          for a in o["arms"]}} for f, o in outs.items()}})

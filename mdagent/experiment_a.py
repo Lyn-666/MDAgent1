@@ -836,6 +836,12 @@ def summarize(out: dict) -> dict:
     return s
 
 
+# Arms that are a part of Auto-MD with something taken away, not a method of their own (the user's decision,
+# 2026-12-09): the pilot-then-fixed plan is Auto-MD's projection with one look that may stop. Reported, with the
+# same regret scale, but not part of the claims and not the best method of a family.
+ABLATIONS = ("pilot_fixed",)
+
+
 # Reasons that come from the data: the item changed too little, or the projection is far beyond the budget.
 DATA_REASONS = ("stuck", "hopeless", "others_done")
 
@@ -875,7 +881,7 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
     Supported only if all three hold:
     1. Reliable: the agent's success rate (STOP and accurate) is at least the target reliability, and
        its false-stop rate is at most the allowed one.
-    2. Better than every Sequential-CI arm: if that arm is reliable, the paired saving over the same
+    2. Better than every Sequential-CI and Doubling-CI arm (the pilot-then-fixed ablation is reported only): if that arm is reliable, the paired saving over the same
        replica draws has a 95% bootstrap interval above 0; if it is not reliable, the agent must be.
        Without this the agent adds nothing over textbook sequential stopping.
     3. Cheaper than each fixed family at the same reliability: the agent's median cost is below the
@@ -904,7 +910,9 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
                     # better by being right, if it is reliable itself.
                     "agent_better": (interval[0] > 0) if reliable else c1}
     # Without any baseline (sensitivity mode) condition 2 cannot be judged: None, not a failure.
-    c2 = all(v["agent_better"] for v in seq.values()) if seq else None
+    # Ablations (the pilot-then-fixed plan) are reported but decide nothing (the user's decision, 2026-12-09).
+    decide = {k: v for k, v in seq.items() if k not in ABLATIONS}
+    c2 = all(v["agent_better"] for v in decide.values()) if decide else None
     pilot = seq.pop("pilot_fixed", None)
     fam = {}
     for n, f in s["fixed"].items():
@@ -928,8 +936,8 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
             "compute_ns": cost_full, "accurate_rate": f["accurate_rate"][i],
             "agent_saving": round(1 - a["compute_ns_median"] / cost_full, 3) if cost_full else None}
     failed = [why for ok, why in ((c1, "not reliable enough"),
-                                  (c2 is not False, "not better than every Sequential-CI and Doubling-CI arm and the "
-                                       "pilot-then-fixed plan at the same reliability"),
+                                  (c2 is not False, "not better than every Sequential-CI and Doubling-CI arm at the same "
+                                       "reliability"),
                                   (c3, "not cheaper than every fixed plan at the same reliability")) if not ok]
     result = ("reference_inadequate" if not ref_ok else "supported" if not failed else "not_supported")
     return {"result": result, "failed": failed if ref_ok else ["the reference is not precise enough"],
@@ -953,12 +961,13 @@ def _cost_per_answer(ts: list, idx: list, false_stop_max: float) -> float:
     return float(np.mean([ts[i]["cost"]["compute_ns"] for i in idx])) / (ok / n)
 
 
-def _ratios(outs: dict, picks: dict, false_stop_max: float) -> tuple[dict, list]:
-    """Cost ratio of every arm to the best arm of each family (regret); families that no arm answers are left out."""
+def _ratios(outs: dict, picks: dict, false_stop_max: float, ablations: tuple = ABLATIONS) -> tuple[dict, list]:
+    """Cost ratio of every arm to the best arm of each family (regret); families that no arm answers are left out.
+    The best arm is taken over Auto-MD and the baselines, not the ablations."""
     ratios, answerable = {}, []
     for fam, out in outs.items():
         cost = {a: _cost_per_answer(ts, picks[fam], false_stop_max) for a, ts in out["arms"].items()}
-        best = min(cost.values())
+        best = min(c for a, c in cost.items() if a not in ablations)
         if not np.isfinite(best):
             continue
         answerable.append(fam)
@@ -977,7 +986,7 @@ def _worst_and_mean(r: dict) -> tuple[float, float]:
 
 
 def robustness(outs: dict, false_stop_max: float = 0.1, bootstrap: int = 2000, seed: int = 0,
-               confidence: float = 0.95) -> dict:
+               confidence: float = 0.95, ablations: tuple = ABLATIONS) -> dict:
     """The two claims across families, from runs with paired trials (the same pool for every arm in a trial).
 
     Cost per correct answer C = mean compute / success rate; an arm that stops wrongly more often than
@@ -987,13 +996,15 @@ def robustness(outs: dict, false_stop_max: float = 0.1, bootstrap: int = 2000, s
     - Cheaper: the agent's geometric mean of R is lower than every baseline's.
     A claim is supported against a baseline when it holds in at least `confidence` of bootstrap resamples (trials
     resampled within each family, the same draw for every arm), and supported overall when it is against every
-    baseline and the agent is safe in every family.
+    baseline and the agent is safe in every family. Ablations (ABLATIONS) are reported on the same scale, with the
+    share of resamples where the agent is lower, but they are not baselines: they decide nothing.
     """
     names = list(outs)
     n_trials = {f: len(next(iter(outs[f]["arms"].values()))) for f in names}
     full = {f: list(range(n_trials[f])) for f in names}
-    ratios, answerable = _ratios(outs, full, false_stop_max)
+    ratios, answerable = _ratios(outs, full, false_stop_max, ablations)
     arms = list(next(iter(outs.values()))["arms"])
+    baselines = [a for a in arms if a != "agent" and a not in ablations]
     point = {a: dict(zip(("worst", "geomean"), _worst_and_mean(ratios.get(a, {})))) for a in arms}
     safety = {f: {a: sum(t["outcome"] == "false_stop" for t in ts) / len(ts) for a, ts in outs[f]["arms"].items()}
               for f in names}
@@ -1003,7 +1014,7 @@ def robustness(outs: dict, false_stop_max: float = 0.1, bootstrap: int = 2000, s
     draws = {"worst": [], "geomean": []}
     for _ in range(bootstrap):
         picks = {f: list(rng.integers(0, n_trials[f], n_trials[f])) for f in names}
-        r, _ans = _ratios(outs, picks, false_stop_max)
+        r, _ans = _ratios(outs, picks, false_stop_max, ablations)
         st = {a: _worst_and_mean(r.get(a, {})) for a in arms}
         draws["worst"].append(st["agent"][0])
         draws["geomean"].append(st["agent"][1])
@@ -1018,14 +1029,15 @@ def robustness(outs: dict, false_stop_max: float = 0.1, bootstrap: int = 2000, s
             return [float("inf"), float("inf")]
         return [round(xs[int(0.025 * (len(xs) - 1))], 3), round(xs[int(0.975 * (len(xs) - 1))], 3)]
 
-    robust = agent_safe and bool(share) and all(v["worst"] >= confidence for v in share.values())
-    cheaper = agent_safe and bool(share) and all(v["geomean"] >= confidence for v in share.values())
+    robust = agent_safe and bool(baselines) and all(share[a]["worst"] >= confidence for a in baselines)
+    cheaper = agent_safe and bool(baselines) and all(share[a]["geomean"] >= confidence for a in baselines)
     return {"answerable_families": answerable, "unanswerable_families": [f for f in names if f not in answerable],
             "false_stop_max": false_stop_max, "agent_safe": agent_safe, "false_stop_rate": safety,
             "ratios": {a: {f: round(x, 3) for f, x in r.items()} for a, r in ratios.items()},
             "point": {a: {k: round(v, 3) for k, v in p.items()} for a, p in point.items()},
             "agent_interval": {k: interval(v) for k, v in draws.items()},
             "bootstrap_share_agent_lower": share, "confidence": confidence, "bootstrap": bootstrap,
+            "baselines": baselines, "ablations": [a for a in arms if a in ablations],
             "robust": robust, "cheaper": cheaper}
 
 
@@ -1060,13 +1072,16 @@ def suite_markdown(res: dict) -> str:
          f"- Agent worst regret {rb['point']['agent']['worst']:g} (95% bootstrap {rb['agent_interval']['worst']}), "
          f"geometric mean {rb['point']['agent']['geomean']:g} ({rb['agent_interval']['geomean']}).",
          f"- Families that no method answers (judged on safety only): {', '.join(rb['unanswerable_families']) or 'none'}.",
+         "- Ablations (parts of Auto-MD, reported but not baselines; they decide nothing): "
+         + (", ".join(_arm_title(a) for a in rb.get("ablations", ())) or "none") + ".",
          "", "## Regret per family (1 = the best method there; inf = never right, or unsafe)", "",
          "| Method | " + " | ".join(rb["answerable_families"]) + " | Worst | Geometric mean | Share of resamples where the agent is lower (worst / mean) |",
          "|---|" + "---|" * (len(rb["answerable_families"]) + 3)]
     for a in arms:
         r = rb["ratios"].get(a, {})
         sh = rb["bootstrap_share_agent_lower"].get(a)
-        L.append(f"| {_arm_title(a)} | " + " | ".join(f"{r.get(f, float('nan')):g}" for f in rb["answerable_families"])
+        title = _arm_title(a) + (" (ablation)" if a in rb.get("ablations", ()) else "")
+        L.append(f"| {title} | " + " | ".join(f"{r.get(f, float('nan')):g}" for f in rb["answerable_families"])
                  + f" | {rb['point'][a]['worst']:g} | {rb['point'][a]['geomean']:g} | "
                  + ("-" if sh is None else f"{sh['worst']:.0%} / {sh['geomean']:.0%}") + " |")
     L += ["", "## Each family: success / false stops / median compute ns", "",
