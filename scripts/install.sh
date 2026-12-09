@@ -48,6 +48,26 @@ if [ "$CHECK_ONLY" = 0 ] && ! command -v conda >/dev/null 2>&1; then
     exit 1
 fi
 
+# A whole computer that stops responding during the install is almost always memory: conda's solver can use several
+# GB (the old "classic" solver much more), and unpacking the large CUDA packages in parallel adds more. So everything
+# below runs at low CPU and disk priority (children inherit it), unpacks one package at a time, and downloads two at a
+# time. A tester's computer froze in this step (2026-12-09).
+if [ "$CHECK_ONLY" = 0 ]; then
+    renice -n 10 -p $$ >/dev/null 2>&1 || true
+    if command -v ionice >/dev/null 2>&1; then ionice -c 2 -n 7 -p $$ >/dev/null 2>&1 || true; fi
+    export CONDA_EXTRACT_THREADS="${CONDA_EXTRACT_THREADS:-1}"
+    export CONDA_FETCH_THREADS="${CONDA_FETCH_THREADS:-2}"
+fi
+free_mb=""
+if [ -r /proc/meminfo ]; then
+    free_mb="$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
+fi
+low_memory_note() {
+    echo "Only ${free_mb} MB of memory is free. conda may need several GB, and the computer can stop responding."
+    echo "Close other programs (web browser, IDE, running simulations) before you go on. In WSL2, give it more"
+    echo "memory in %UserProfile%\\.wslconfig ([wsl2] memory=8GB) and run 'wsl --shutdown' in Windows."
+}
+
 version_ge() {   # version_ge A B: true when A >= B (major.minor)
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]
 }
@@ -162,6 +182,16 @@ fi
 # --- 3. Prefer the fast libmamba solver when conda has it (conda 23.10 and later use it by default).
 if conda list -n base 2>/dev/null | grep -q '^conda-libmamba-solver'; then
     export CONDA_SOLVER=libmamba
+else
+    say "This conda has only the old 'classic' solver. It is slow and can use so much memory that the computer"
+    echo "stops responding. Stop now (Ctrl+C) and add the fast solver first, then run this script again:"
+    echo "    conda install -n base -c conda-forge conda-libmamba-solver"
+    echo "Or install Miniforge (https://github.com/conda-forge/miniforge), which has it. Going on in 20 seconds."
+    sleep 20
+fi
+if [ -n "$free_mb" ] && [ "$free_mb" -lt 4096 ]; then
+    say "Little free memory."
+    low_memory_note
 fi
 
 # --- 4. Create the environment, or repair the existing one.

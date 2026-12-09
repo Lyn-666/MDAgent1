@@ -108,6 +108,8 @@ The script checks your NVIDIA driver and installs one of three fixed, tested com
 
 Drivers older than 520 (from before October 2022) must be updated first. GPUs from Maxwell (2014) to Blackwell (RTX 50 series) are supported. To see first what it would install, run `bash scripts/install.sh --check`. Running it again repairs an existing `mdagent` environment.
 
+If the computer stops responding during the install, it has run out of memory: conda needs several GB while it resolves and unpacks the packages. Close other programs and run the script again; it continues where it stopped. The script runs at low priority, unpacks one package at a time, and warns when less than 4 GB is free or when conda has only its old, memory-hungry "classic" solver (then first run `conda install -n base -c conda-forge conda-libmamba-solver`, or use Miniforge). In WSL2, give WSL more memory in `.wslconfig`.
+
 On other computers the same command chooses for you:
 
 | Computer | Installed |
