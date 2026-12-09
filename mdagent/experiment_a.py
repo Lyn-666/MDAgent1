@@ -120,7 +120,7 @@ class Design:
     give_up_factor: float = 3.0    # projected cost above this many budgets: give up now
     margin: float = 1.2            # the agent asks for 20% more than the projection
     final_margin: float = 1.6      # before its last look there is no second chance: ask for more
-    burn_in: str = "auto"          # "auto": automated equilibration detection per replica; "none": keep all
+    burn_in: str = "auto"          # "auto": automated equilibration detection, one start for the replicas; "none": keep all
     t_dist: bool = True            # Student's t where the spread between replicas is real (chi-square)
     pilot_fixed: bool = True       # also run the pilot-then-fixed baseline
     spread_level: float = 0.8      # allocation.Limits.spread_level, for the agent and the pilot projection

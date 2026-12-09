@@ -531,7 +531,7 @@ A frame counts as arriving in a basin only when it enters the basin's core (rama
 | Fixed plan after a pilot (pilot_fixed) | Starts with 3 | After a 5 ns pilot, the plan is set once by projection; after the run, one judgement only | What a careful user does without the agent. It uses the agent's own projection, but looks only once. It separates the value of "projection" from the value of "many looks" |
 | Agent | Starts with 3 (the same as the plan in the chat), at most 8 | Jumps by projection to the length it needs | The first look is only for planning and cannot stop. After that, at most 3 more looks, with intervals calibrated for 3. Each time it chooses the cheapest mix of "extend" and "add replicas": it adds replicas only when the difference between replicas is statistically significant, because each new replica needs a new equilibration. When the projected cost is more than 3 times the budget, it says "insufficient evidence" early |
 
-All methods are unbiased MD. Each new replica starts from the same prepared structure with a new random seed. No replica restarts from selected frames, because that would be adaptive sampling (experiment B). All methods use the same estimate: each replica first discards the unequilibrated start automatically (burn-in by the method of Chodera 2016, using only that replica's own data; the discarded part still counts as cost). When a chi-square test shows that the difference between replicas is real, the interval uses the t distribution with n−1 degrees of freedom.
+All methods are unbiased MD. Each new replica starts from the same prepared structure with a new random seed. No replica restarts from selected frames, because that would be adaptive sampling (experiment B). All methods use the same estimate: the replicas first discard the unequilibrated start automatically (burn-in by the method of Chodera 2016, with one start point shared by all replicas of the method and chosen only from the method's own data; the discarded part still counts as cost). When a chi-square test shows that the difference between replicas is real, the interval uses the t distribution with n−1 degrees of freedom.
 
 **The agent under test is the agent that users really use.** The Agent in the replay calls `allocation.next_step`, the same code as daily runs (`--allocation projection`). Experiment A is not a separate set of rules written for the agent.
 
@@ -577,16 +577,16 @@ python -m mdagent experiment-a --sensitivity equilibrium,biased_start,two_timesc
 
 The second command changes one constant at a time (margin, margin before the last look, give-up factor, number of looks, starting number of replicas, minimum number of transitions) and checks whether the conclusion changes. The results go into `runs/experiment_A_model/`.
 
-**Current results (2026-11-23, models only, not real MD):** 30 independent trials per model family, each with a new data pool of 16 replicas × 100 ns, budget 800 ns, tolerance 0.05. The rules are the final version: a burn-in rule with one start point shared by all replicas; add replicas when there are signs of a difference between replicas.
+**Current results (rules of `RULE_VERSION` 10, re-run on 2026-12-09 with `--trials 30 --seed 1`; the same numbers as after the burn-in fix of 2026-11-25; models only, not real MD):** 30 independent trials per model family, each with a new data pool of 16 replicas × 100 ns, budget 800 ns, tolerance 0.05.
 
 | Model | Agent: success / wrong stop / median compute | Other methods |
 |---|---|---|
-| equilibrium | 93% / 0% / 196 ns | Sequential-CI with 8 replicas: 100% / 0% / 205 ns |
-| biased_start | 70% / 0% / 290 ns | Plan after a pilot: 83% / 0% / 302 ns; Sequential-CI with 4 replicas: 70% / 0% / 332 ns |
-| two_timescale | 60% / 0% / 476 ns | Sequential-CI with 8 replicas: 83% / 0% / 565 ns |
-| hidden_slow_start | 0% / 0% / 330 ns | All fail; only the "plan after a pilot" stops wrongly (7%) |
+| equilibrium | 97% / 0% / 186 ns | Sequential-CI with 8 replicas: 100% / 0% / 185 ns |
+| biased_start | 67% / 0% / 302 ns | Plan after a pilot: 77% / 0% / 302 ns; Sequential-CI with 4 replicas: 53% / 0% / 392 ns |
+| two_timescale | 73% / 0% / 476 ns | Sequential-CI with 8 replicas: 83% / 0% / 565 ns |
+| hidden_slow_start | 0% / 3% / 400 ns | All fail; the "plan after a pilot" stops wrongly in 7% |
 
-Conclusion: in 120 independent trials, the agent never stopped wrongly. When it cannot reach the precision, it says "insufficient evidence". But it saves a little compute only on the simplest model. Hypothesis A, "cheaper than conventional methods", still does not hold. `hidden_slow_start` shows that plain MD from one structure cannot see a hidden state that it never visits. For details and the first-round numbers, see section 3.4 of `docs/architecture.md`.
+Conclusion: in 120 independent trials, the agent stopped wrongly once (hidden_slow_start). When it cannot reach the precision, it says "insufficient evidence". But it saves compute only on some models, and a simple conventional rule with looks at doubling lengths is about as good (section 3.4 of `docs/architecture.md`). Hypothesis A, "cheaper than conventional methods", still does not hold. `hidden_slow_start` shows that plain MD from one structure cannot see a hidden state that it never visits. For details and the first-round numbers, see section 3.4 of `docs/architecture.md`.
 
 ### How to run it
 

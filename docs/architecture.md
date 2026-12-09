@@ -357,7 +357,10 @@ Final rules (joint burn-in, suggestive spread adds replicas, reversible families
 | two_timescale | 60 % / 0 % / 476 ns | Sequential-CI 8: 83 % / 0 % / 565 ns; pilot: 47 % / 0 % / 302 ns; Sequential-CI 4: 0 % |
 | hidden_slow_start | 0 % / 0 % / 330 ns | all fail; only the pilot plan stops wrongly (7 %) |
 
-The agent makes no false stop in 120 independent trials. On `biased_start` all methods lost success when the
+With these rules the agent made no false stop in 120 independent trials. The current rules (`RULE_VERSION` 10;
+re-run on 2026-12-09, unchanged since the burn-in fix of 2026-11-25) give, as success / false stops / median
+compute: equilibrium 97 % / 0 % / 186 ns, biased_start 67 % / 0 % / 302 ns, two_timescale 73 % / 0 % / 476 ns,
+hidden_slow_start 0 % / 3 % / 400 ns (one false stop, see the project notes). On `biased_start` all methods lost success when the
 burn-in became joint and cautious: some replicas stay 20 to 40 ns in the start substate, a little bias remains,
 and the errors at the end (0.05 to 0.067) are just above the tolerance. The methods then say INSUFFICIENT_EVIDENCE
 instead of a wrong answer. This is the intended trade: the per-replica rule corrected more here but biased
@@ -382,6 +385,32 @@ What this shows:
 
 These families are the development set, so changing the agent's rules on them is allowed. Which change to make
 is for the user to decide (see the decisions below).
+
+**Second review (2026-12-09, before a paper).** Exploratory, on the same four families, seed 1, 30 trials each
+(script not in the repository; the numbers show what the benchmark must add):
+
+| Family | Agent | Doubling-CI, 4 replicas | Doubling-CI, 8 replicas | Agent, alpha 0.10 |
+|---|---|---|---|---|
+| equilibrium | 97 % / 0 % / 186 ns | 100 % / 0 % / 162 ns | 100 % / 0 % / 165 ns | 93 % / 0 % / 146 ns |
+| biased_start | 67 % / 0 % / 302 ns | 67 % / 0 % / 402 ns | 67 % / 0 % / 725 ns | 80 % / 0 % / 287 ns |
+| two_timescale | 73 % / 0 % / 476 ns | 10 % / 0 % / 402 ns | 93 % / 0 % / 645 ns | 73 % / 0 % / 345 ns |
+| hidden_slow_start | 0 % / 3 % / 400 ns | 0 % / 0 % / 402 ns | 0 % / 3 % / 805 ns | 7 % / 10 % / 503 ns |
+
+Doubling-CI is the conventional sequential rule with a fixed number of replicas and looks at 5, 10, 20, 40, 80 and
+100 ns (Bonferroni over those looks). Findings:
+- Most of the saving over Sequential-CI comes from looking less often, which a doubling schedule also gets. The
+  benchmark must include Doubling-CI, or the agent's value is overstated.
+- The agent's real advantage is robustness: no fixed replica count is good on every family (4 fails
+  `two_timescale`, 8 is expensive on `biased_start`). Report the worst-case cost ratio to the best baseline of
+  each family (regret), not only per-family wins.
+- Coverage at stop is 95 to 100 % everywhere, and the fixed plan read afterwards is about 6 times cheaper on
+  `equilibrium` (3 × 10 ns). The intervals are probably conservative; report the ratio of reported half-width to
+  real error. alpha (0.05) and the reliability target (90 %) do not match; alpha 0.10 is cheaper but raises false
+  stops on `hidden_slow_start` to 10 %. Fix both values before the held-out runs.
+- The development families are also the families reported. Add synthetic families with randomly drawn rates,
+  generated from a sealed seed after the rules are frozen, as a held-out synthetic test.
+- The name "MDAgent" is already used by published work (Shi et al., Sci. Rep. 2025; arXiv:2604.18622; MDAgent2,
+  arXiv:2601.02075). A paper needs another name.
 
 **Deferred (smaller points).**
 - Rate errors: check whether the Poisson errors cover the truth when the system recrosses a boundary; else
