@@ -35,6 +35,11 @@ burn-in and the same success criterion.
 | Doubling-CI, 4 and 8 replicas | Fixed replicas. A look at 5, 10, 20, 40, 80 and 100 ns, with intervals corrected for those looks. |
 | Pilot, then a fixed plan | A 3 × 5 ns pilot, one projection, then that plan run to its end and judged once. |
 
+**Open decision:** the pilot-then-fixed plan uses Auto-MD's own projection with one look. On the development
+families it has a lower cost per correct answer than Auto-MD, but it answers far less often. It is either a
+baseline of claims 2 and 3, or an ablation of Auto-MD that is reported but not part of the claims. The user decides
+before the freeze.
+
 Fixed plans of 1, 3, 4, 5 and 8 replicas are scanned over their length for information only. Their best length is
 known only after all trials, so no one can run them in practice.
 

@@ -412,6 +412,27 @@ Doubling-CI is the conventional sequential rule with a fixed number of replicas 
 - The name "MDAgent" is already used by published work (Shi et al., Sci. Rep. 2025; arXiv:2604.18622; MDAgent2,
   arXiv:2601.02075). A paper needs another name.
 
+**Robust and cheaper on the development families (2026-12-09, `--suite`, 30 trials each, seed 1).** Regret =
+cost per correct answer / the best method of the family (`experiment_a.robustness`); `hidden_slow_start` has no
+correct answer by any method and is judged on safety only (the agent: 3 % false stops).
+
+| Method | equilibrium | biased_start | two_timescale | Worst | Geometric mean |
+|---|---|---|---|---|---|
+| Sequential-CI 4 | 1.25 | 1.63 | inf | inf | inf |
+| Sequential-CI 8 | 1 | 2.64 | 1.47 | 2.64 | 1.57 |
+| Doubling-CI 4 | 1.11 | 1.35 | 7.60 | 7.60 | 2.25 |
+| Doubling-CI 8 | 1.04 | 2.52 | 1.12 | 2.52 | 1.43 |
+| Pilot, then a fixed plan | 1.23 | 1 | 1 | 1.23 | 1.07 |
+| Auto-MD | 1.11 | 1.33 | 1.20 | 1.33 | 1.21 |
+
+Against every conventional sequential rule, Auto-MD is both robust and cheaper in 99 to 100 % of the bootstrap
+resamples. Against the pilot-then-fixed plan it is neither (34 % and 10 %). That plan is Auto-MD's own projection
+with one look that may stop, so it pays no correction for repeated looks; it answers in 50 %, 77 % and 50 % of the
+trials (Auto-MD: 97 %, 67 %, 73 %). Seven agent variants were tried on these families (2 looks; margins 1.0/1.3;
+both; alpha split 0.6/0.2/0.2, 0.8/0.1/0.1 and 0.9/0.05/0.05 over the looks): every one was worse than the default
+in worst and mean regret, so the rules stay as they are. Whether the pilot plan counts as a baseline or as an
+ablation of Auto-MD is the user's decision (see the project notes).
+
 **Deferred (smaller points).**
 - Rate errors: check whether the Poisson errors cover the truth when the system recrosses a boundary; else
   use a bootstrap over trajectory segments.
