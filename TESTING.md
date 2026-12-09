@@ -1,6 +1,6 @@
-# Testing MDAgent (version 0.1.0b4, closed beta)
+# Testing Auto-MD (version 0.1.0b4, closed beta)
 
-Thank you for helping. MDAgent runs molecular dynamics from one sentence. You say what you want to know. The agent builds the system, runs and analyses the simulations, stops when the answer is reliable, and gives you a report. Its goal is to run no unnecessary simulation.
+Thank you for helping. Auto-MD runs molecular dynamics from one sentence. You say what you want to know. The agent builds the system, runs and analyses the simulations, stops when the answer is reliable, and gives you a report. Its goal is to run no unnecessary simulation.
 
 This test asks three questions:
 
@@ -155,7 +155,7 @@ Open an issue in the GitHub repository:
 Please attach:
 
 - the sentence you typed in the chat;
-- the log file `runs/<run name>.log` (its first line gives the MDAgent version);
+- the log file `runs/<run name>.log` (its first line gives the Auto-MD version);
 - the report `runs/<run name>/report.en.md`.
 
 The trajectories are large, so do not upload them.

@@ -3,7 +3,7 @@
 The user writes the sequence in one-letter code, optionally with the end groups, for example
 "Ac-AAKAAAAKAA-NH2" (acetyl at the N end, amide at the C end) or "GSWTWENGKWTWK" (free, charged ends;
 "H-...-OH" means the same). Only the 20 standard amino acids are supported: lowercase letters (D-amino acids),
-modified residues and cyclic peptides need parameters MDAgent does not have.
+modified residues and cyclic peptides need parameters Auto-MD does not have.
 
 The backbone atoms (N, CA, C, O) are placed with standard bond lengths and angles (Engh and Huber) in an
 extended (phi -135, psi 135) or helical (phi -57, psi -47) conformation; proline gets phi -65. Side chains and
@@ -113,7 +113,7 @@ def write_pdb(peptide: Peptide, path: Path, conformation: str = "extended") -> P
     """Write the backbone as chain A, residues 1..n (side chains and hydrogens come in the system build)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f"REMARK   MDAgent peptide {peptide.text}, start conformation {conformation}"]
+    lines = [f"REMARK   Auto-MD peptide {peptide.text}, start conformation {conformation}"]
     for k, a in enumerate(backbone(peptide, conformation), start=1):
         x, y, z = (a["xyz"] * 10.0).tolist()     # nm to Angstrom
         lines.append(f"ATOM  {k:5d}  {a['name']:<3s} {a['resname']:>3s} A{a['resseq']:4d}    "

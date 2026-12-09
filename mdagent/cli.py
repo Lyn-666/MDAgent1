@@ -34,13 +34,13 @@ def _missing_packages() -> list[str]:
 
 if _missing_packages():   # Say how to fix it, instead of a long traceback.
     env = os.environ.get("CONDA_DEFAULT_ENV")
-    print(f"MDAgent cannot start: this Python ({sys.executable}) does not have {', '.join(_missing_packages())}.\n"
+    print(f"Auto-MD cannot start: this Python ({sys.executable}) does not have {', '.join(_missing_packages())}.\n"
           + (f"The active conda environment is '{env}'. " if env else "")
-          + "Activate the MDAgent environment first, then try again:\n"
+          + "Activate the Auto-MD environment first, then try again:\n"
             "    conda activate mdagent\n"
             "If that environment does not exist yet, install it as in the README section \"Install\" "
             "(bash scripts/install.sh).\n"
-            f"MDAgent 无法启动：这个 Python 里没有 {', '.join(_missing_packages())}。"
+            f"Auto-MD 无法启动：这个 Python 里没有 {', '.join(_missing_packages())}。"
           + (f"当前的 conda 环境是“{env}”。" if env else "")
           + "请先运行 conda activate mdagent 再试；如果还没有这个环境，按 README 的 “Install” 一节安装。",
           file=sys.stderr)
@@ -352,7 +352,7 @@ def _build_from_pdb(args, keys, out, remove_residues=None, cap_ends=None):
     return built, setup
 
 
-# Options that only matter when MDAgent builds the system from a PDB file, with their defaults.
+# Options that only matter when Auto-MD builds the system from a PDB file, with their defaults.
 SETUP_DEFAULTS = {"forcefield": "charmm36m", "ph": 7.0, "ion_conc": 0.15, "cation": "Na+", "padding_nm": 1.0,
                   "box_shape": "cube", "check_protonation": False, "protonation": None, "chains": None,
                   "keep_tags": False, "uniprot": None, "accept_problems": False, "termini": "auto"}
@@ -376,7 +376,7 @@ def cmd_run(args) -> int:
     out = Path(args.out)
     from . import __version__
 
-    print(f"MDAgent {__version__}. Run folder: {out.resolve()} (on computer '{_host()}')")
+    print(f"Auto-MD {__version__}. Run folder: {out.resolve()} (on computer '{_host()}')")
     if (out / "run.json").exists():
         print(f"error: {out} already has a run. Use 'resume --run {out}' to continue it.",
               file=sys.stderr)
@@ -759,8 +759,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="Build the system and let the agent run MD until the target is sampled.")
     src = r.add_mutually_exclusive_group(required=True)
-    src.add_argument("--pdb", help="Protein PDB file. MDAgent builds the system (ligands are removed).")
-    src.add_argument("--pdb-id", help="PDB ID, for example 3HTB. MDAgent downloads it to structures/<ID>.pdb "
+    src.add_argument("--pdb", help="Protein PDB file. Auto-MD builds the system (ligands are removed).")
+    src.add_argument("--pdb-id", help="PDB ID, for example 3HTB. Auto-MD downloads it to structures/<ID>.pdb "
                                      "(if it is not there yet) and uses that file like --pdb.")
     src.add_argument("--prmtop", help="A prepared, solvated Amber system (.parm7/.prmtop), for example from "
                                      "tleap with GAFF ligand parameters. Use it as it is; needs --inpcrd.")
@@ -893,8 +893,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "a list such as 0,2, or 1 (one GPU, replicas one after another). Default: auto.")
     r.add_argument("--seed", type=int, default=1)
     r.add_argument("--mode", default="auto", choices=["auto", "guided"],
-                   help="auto (default): MDAgent chooses when to switch methods and when to stop. guided: run "
-                        "only the method you chose; MDAgent suggests changes in the chat but does not switch.")
+                   help="auto (default): Auto-MD chooses when to switch methods and when to stop. guided: run "
+                        "only the method you chose; Auto-MD suggests changes in the chat but does not switch.")
     r.add_argument("--goal", default="", help="What you want to know, in your own words (kept in run.json).")
     r.add_argument("--precision", type=float, default=0.05,
                    help="Tolerance on any state population (0 to 1). Default 0.05.")
@@ -993,6 +993,13 @@ def build_parser() -> argparse.ArgumentParser:
                                                         "instead of replaying.")
     sh.set_defaults(func=cmd_shadow)
 
+    tb = sub.add_parser("translation-bench", help="How well does the language model turn one sentence into the "
+                                                  "settings form? Sends each case through the chat path (developer tool).")
+    tb.add_argument("--cases", required=True, help="JSON lines file of cases (see mdagent/translation_bench.py).")
+    tb.add_argument("--backend", default="claude", choices=["claude", "codex", "api"])
+    tb.add_argument("--out", default="runs/translation_bench", help="Folder for translation_<backend>.json and .md.")
+    tb.set_defaults(func=cmd_translation_bench)
+
     b = sub.add_parser("budget", help="Which way of spending simulation time reaches the asked precision for the "
                                       "lowest cost? Replays strategies on a finished long run, or on a model.")
     b.add_argument("--run", default=None, help="A finished plain MD run with several replicas, used as the pool.")
@@ -1080,6 +1087,16 @@ def build_parser() -> argparse.ArgumentParser:
     ea.add_argument("--seed", type=int, default=0)
     ea.add_argument("--replicas", type=int, default=3, help="The agent starts with this many replicas.")
     ea.add_argument("--sequential", default="4,8", help="Replica counts of the Sequential-CI arms.")
+    ea.add_argument("--doubling", default="4,8",
+                    help="Replica counts of the Doubling-CI arms (fixed replicas, a look at every doubling of the length).")
+    ea.add_argument("--suite", default=None,
+                    help="Comma-separated families: run every method on each, then judge across them whether the agent "
+                         "is robust (lowest worst-case cost per correct answer) and cheaper (lowest geometric mean).")
+    ea.add_argument("--heldout", type=int, default=0,
+                    help="With --suite (or alone): add this many held-out families with random rates. Needs "
+                         "--heldout-commit. Run only after the rules are frozen (docs/preregistration.md).")
+    ea.add_argument("--heldout-commit", default=None,
+                    help="Commit hash of the frozen tag; its first 8 hex digits seed the held-out families.")
     ea.add_argument("--families", default="1,3,4,5,8", help="Replica counts of the fixed plans.")
     ea.add_argument("--chunk-ns", type=float, default=5.0)
     ea.add_argument("--max-ns", type=float, default=100.0)
@@ -1103,9 +1120,9 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("start", help="Start here: choose the language, the language model (Claude or ChatGPT) "
                                       "and where to talk (web page or terminal).")
     st.add_argument("--backend", default=None, choices=["claude", "codex", "api"],
-                    help="Language model. Not given: MDAgent asks.")
-    st.add_argument("--ui", default=None, choices=["web", "terminal"], help="Not given: MDAgent asks.")
-    st.add_argument("--lang", default=None, choices=["zh", "en"], help="Not given: MDAgent asks.")
+                    help="Language model. Not given: Auto-MD asks.")
+    st.add_argument("--ui", default=None, choices=["web", "terminal"], help="Not given: Auto-MD asks.")
+    st.add_argument("--lang", default=None, choices=["zh", "en"], help="Not given: Auto-MD asks.")
     st.add_argument("--port", type=int, default=8765)
     st.add_argument("--no-browser", action="store_true", help="Do not open the browser.")
     st.add_argument("--network", action="store_true", default=None,
@@ -1117,7 +1134,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "cloudflared once if it is missing.")
     st.set_defaults(func=cmd_start)
 
-    c = sub.add_parser("chat", help="Talk with MDAgent: a local web page, or the terminal with --terminal.")
+    c = sub.add_parser("chat", help="Talk with Auto-MD: a local web page, or the terminal with --terminal.")
     c.add_argument("--backend", default="auto", choices=["auto", "claude", "codex", "api"],
                    help="Language model: claude (Claude Code login), codex (Codex login), api (ANTHROPIC_API_KEY). "
                         "auto picks the first one installed.")
@@ -1185,6 +1202,15 @@ def cmd_compare(args) -> int:
     table, agree = compare(Path(args.run), Path(args.reference), args.tolerance, args.alpha)
     print(table)
     return 0 if agree else 1
+
+
+def cmd_translation_bench(args) -> int:
+    from .translation_bench import markdown, run
+
+    res = run(args.cases, args.backend, Path.cwd(), args.out)
+    print(markdown(res))
+    print(f"Written: {(Path(args.out) / ('translation_' + args.backend + '.md')).resolve()}")
+    return 0
 
 
 def cmd_shadow(args) -> int:
@@ -1291,13 +1317,39 @@ def cmd_experiment_a(args) -> int:
         if fam not in FAMILIES:
             print(f"Unknown family {fam!r}. Use one of {', '.join(FAMILIES)}.")
             return 2
-    design = Design(replicas=args.replicas, sequential=ints(args.sequential), families=ints(args.families),
+    design = Design(replicas=args.replicas, sequential=ints(args.sequential), doubling=ints(args.doubling),
+                    families=ints(args.families),
                     chunk_ns=args.chunk_ns, max_ns=args.max_ns, budget_ns=args.budget_ns,
                     max_replicas=args.max_replicas, agent_looks=args.agent_looks, burn_in_ns=args.burn_in_ns,
                     burn_in=args.burn_in)
     targets = Targets(population=args.population, dg_kt=args.dg_kt, rate_rel=args.rate_rel,
                       landscape_js=args.landscape_js, alpha=args.alpha, reliability=args.reliability,
                       false_stop_max=args.false_stop_max)
+    if args.suite or args.heldout:
+        import json as _json
+
+        from .experiment_a import _plain, heldout_seed, random_family, suite, suite_markdown
+
+        fams = [f.strip() for f in (args.suite or "").split(",") if f.strip()]
+        bad = [f for f in fams if f not in FAMILIES]
+        if bad:
+            print(f"Unknown family {bad[0]!r}. Use one of {', '.join(FAMILIES)}.")
+            return 2
+        if args.heldout:
+            if not args.heldout_commit:
+                print("--heldout needs --heldout-commit: the commit hash of the frozen tag (see docs/preregistration.md).")
+                return 2
+            hs = heldout_seed(args.heldout_commit)
+            fams += [random_family(hs, i) for i in range(args.heldout)]
+        res = suite(fams, design, targets, trials=args.trials, seed=args.seed, n_replicas=args.model_replicas,
+                    ns=args.model_ns)
+        out_dir = Path(args.out or "runs/experiment_A_model")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{args.name}_suite.json").write_text(_json.dumps(_plain(res), indent=1))
+        (out_dir / f"{args.name}_suite.md").write_text(suite_markdown(res), encoding="utf-8")
+        print(suite_markdown(res))
+        print(f"Written: {(out_dir / (args.name + '_suite.md')).resolve()}")
+        return 0
     if args.sensitivity:
         import json as _json
 

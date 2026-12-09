@@ -1,4 +1,4 @@
-# MDAgent as a general scientific MD agent: assessment, architecture, plan
+# Auto-MD as a general scientific MD agent: assessment, architecture, plan
 
 Status: 2026-11-23 (section 3.4: revisions after an internal review). Phase 1 (the general decision core) and phase 2 (OpenMM adapters and shadow mode) are
 implemented. The core now decides next to every run without acting (shadow mode); the run itself still
@@ -471,6 +471,8 @@ free-energy calculations (still only recommended as external tools).
 
 ## 5. Independent evaluation plan
 
+The binding version of this plan for the paper is [preregistration.md](preregistration.md) (draft until the freeze).
+
 ### 5.1 Systems, split three ways and fixed before evaluation
 
 | Set | Purpose | Contents |
@@ -492,7 +494,7 @@ first-passage times; several estimands with different requirements in one task.
   standard error is at or below the target and every replica has at least k transitions. This is the
   usual practice and close to the current `policy.py` rule 1. A variant with two consecutive passes
   is also run.
-- **Current MDAgent policy** (`policy.py` and `run_all`), as a regression baseline.
+- **Current Auto-MD policy** (`policy.py` and `run_all`), as a regression baseline.
 - **Pilot, then a fixed plan** (`experiment_a.run_pilot_fixed`): what a careful user does without an agent. It
   separates the value of the projection from the value of looking more than once.
 

@@ -5,7 +5,7 @@ of every residue and patch its own atom type (about 100,000 types for proteins, 
 small molecules), and OpenMM 8.2 runs out of memory when it reads it. OpenMM 8.2 is the last version built for
 CUDA 11.8, which older NVIDIA drivers need (combination C of scripts/install.sh).
 
-This script keeps only what MDAgent builds: the protein residues, every patch they allow (termini, caps, protonation
+This script keeps only what Auto-MD builds: the protein residues, every patch they allow (termini, caps, protonation
 variants), the multi-residue patches that apply only to them (the disulfide bond), and the atom types these use.
 All force sections stay unchanged (their parameters are looked up by atom class). Water and ions are in the separate
 file charmm36_2024/water.xml, which OpenMM 8.2 reads as it is.
@@ -50,7 +50,7 @@ def trim(source: str, target: str) -> dict:
     info = root.find("Info")
     if info is not None:
         note = ET.SubElement(info, "Reference")
-        note.text = ("Protein-only subset made by MDAgent scripts/trim_charmm36m.py, so that OpenMM 8.2 can read it; "
+        note.text = ("Protein-only subset made by Auto-MD scripts/trim_charmm36m.py, so that OpenMM 8.2 can read it; "
                      "parameters unchanged.")
     ET.indent(tree, space="  ")
     tree.write(target, encoding="utf-8", xml_declaration=False)

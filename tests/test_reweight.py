@@ -91,7 +91,7 @@ def coupled_energy(x, y):
 
 
 def coupled_metadynamics(n_samples, s, seed):
-    """Two angles, each with its own 1D bias (as in MDAgent), sampled by Monte Carlo."""
+    """Two angles, each with its own 1D bias (as in Auto-MD), sampled by Monte Carlo."""
     rng = np.random.default_rng(seed)
     grid = np.linspace(-math.pi, math.pi, s.grid_points)
     bias = np.zeros((2, s.grid_points))

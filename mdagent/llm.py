@@ -66,7 +66,7 @@ class RunPlan(BaseModel):
         None, description="Only for 'backbone': largest error of the free-energy landscape in kcal/mol, if the user "
                           "states one. Default 0.5.")
     allocation: Optional[Literal["rounds", "projection"]] = Field(
-        None, description="Leave null (default): MDAgent plans how many replicas, how long and when to stop "
+        None, description="Leave null (default): Auto-MD plans how many replicas, how long and when to stop "
                           "(projection) unless the user names the method, asks for adaptive sampling or watches for a "
                           "change (then rounds). Set 'rounds' only if the user asks for a fixed plan, for example "
                           "'run exactly 3 replicas of 10 ns'.")
@@ -125,7 +125,7 @@ class RunPlan(BaseModel):
     extend_ns: Optional[float] = Field(None, description="Length of each later round in ns. Default: 5, or 1/20 of "
                                                          "max_ns for long budgets.")
     max_ns: Optional[float] = Field(None, description="Limit on the plain MD length per replica in ns. Only if the "
-                                                      "user gives one (1 us = 1000 ns). Default: 2000 when MDAgent "
+                                                      "user gives one (1 us = 1000 ns). Default: 2000 when Auto-MD "
                                                       "plans, 20 for a fixed plan.")
     no_flip_patience_ns: Optional[float] = Field(
         None, description="Only if the user names such a time: give up on plain MD for an item that has not changed "
@@ -137,8 +137,8 @@ class RunPlan(BaseModel):
                                                            "Default 20.")
     enhanced_replicas: Optional[int] = Field(None, description="Default 2.")
     mode: Optional[Literal["auto", "guided"]] = Field(
-        None, description="auto (default): MDAgent chooses the methods, when to switch and when to stop. guided: "
-                          "the user named the method (for example 'only plain MD', 'use adaptive sampling'); MDAgent "
+        None, description="auto (default): Auto-MD chooses the methods, when to switch and when to stop. guided: "
+                          "the user named the method (for example 'only plain MD', 'use adaptive sampling'); Auto-MD "
                           "runs only that and suggests changes in the chat.")
     goal: Optional[str] = Field(None, description="What the user wants to know, in the user's own words.")
     precision: Optional[float] = Field(
@@ -149,7 +149,7 @@ class RunPlan(BaseModel):
                           "confidence or sequence: wider intervals, so it does not stop too early (costs more "
                           "time). Default standard_error.")
     allow: Optional[str] = Field(
-        None, description="Only if the user says what MDAgent may do by itself: comma separated from extend, "
+        None, description="Only if the user says what Auto-MD may do by itself: comma separated from extend, "
                           "add_replicas, switch_method, stop_early, or 'none'. Default: only stop_early in auto mode (the "
                           "time and replica numbers are limits; other changes are suggested and the user confirms), "
                           "none in guided mode.")
@@ -178,8 +178,8 @@ class RunPlan(BaseModel):
     summary: str = Field(description="One or two sentences, in the user's language, that say what will run.")
 
 
-SYSTEM = """You turn a researcher's request into settings for MDAgent, a molecular dynamics tool.
-MDAgent builds a solvated system from a protein PDB file and runs MD until the quantity the user asks for is
+SYSTEM = """You turn a researcher's request into settings for Auto-MD, a molecular dynamics tool.
+Auto-MD builds a solvated system from a protein PDB file and runs MD until the quantity the user asks for is
 precise enough: side-chain conformations (chi1), distances between atoms, backbone conformations (phi/psi
 basins, transitions between them, the phi/psi free-energy landscape, beta-turn types), or structure stability
 (backbone RMSD from the start and radius of gyration followed every round, stopping once they are steady and
@@ -193,7 +193,7 @@ them the ends are charged). Standard amino acids only; for modified or D-amino a
 prepared Amber system instead. Peptide questions are usually about helicity or folding (target_kind "secondary"),
 end-to-end distance ("distance") or backbone conformations ("backbone").
 
-By default MDAgent plans how many replicas, how long and when to stop, for the least compute, within at most 10
+By default Auto-MD plans how many replicas, how long and when to stop, for the least compute, within at most 10
 replicas of at most 2 us, and stops as soon as the results are precise enough: leave allocation, replicas,
 max_ns, max_replicas and allow null unless the user gives them. If the user restricts the method to standard
 (unbiased, plain) MD, keep mode null and leave allow null (it may then stop early and add replicas within the

@@ -5,5 +5,5 @@ import warnings
 __version__ = "0.1.0b4"   # fourth test release (closed beta, 2026-12-03)
 
 # NMR structures (for example 1ZDD) have a placeholder unit cell in the PDB file. mdtraj warns and
-# ignores it, which is the right thing to do; the warning only confuses users. MDAgent builds its own box.
+# ignores it, which is the right thing to do; the warning only confuses users. Auto-MD builds its own box.
 warnings.filterwarnings("ignore", message="Unlikely unit cell vectors", category=UserWarning)

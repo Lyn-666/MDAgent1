@@ -350,10 +350,10 @@ def write(run_dir: Path) -> list[Path]:
 
         def T(a, b):
             return a if zh else b
-        L = [T(f"# MDAgent 结果报告：{run_dir.name}", f"# MDAgent result report: {run_dir.name}"), "",
-             T(f"写于 {time.strftime('%Y-%m-%d %H:%M')}，电脑“{host()}”，文件夹 {run_dir.resolve()}，MDAgent {__version__}。",
+        L = [T(f"# Auto-MD 结果报告：{run_dir.name}", f"# Auto-MD result report: {run_dir.name}"), "",
+             T(f"写于 {time.strftime('%Y-%m-%d %H:%M')}，电脑“{host()}”，文件夹 {run_dir.resolve()}，Auto-MD {__version__}。",
                f"Written {time.strftime('%Y-%m-%d %H:%M')} on computer '{host()}', folder {run_dir.resolve()}, "
-               f"MDAgent {__version__}."), ""]
+               f"Auto-MD {__version__}."), ""]
 
         L += [T("## 问题", "## The question"), ""]
         quantity = goal.get("quantity", "chi1_populations")

@@ -1,4 +1,4 @@
-"""MDAgent in the terminal, and the `start` menu.
+"""Auto-MD in the terminal, and the `start` menu.
 
     python -m mdagent start                     # choose language, language model and web page or terminal
     python -m mdagent chat --terminal           # talk in this terminal
@@ -10,7 +10,7 @@ page shows them too, and the terminal shows what was typed on the web page (on
 any device) in the same conversation. /chats and /open continue a conversation
 that was started on the web page; /confirm answers a proposal made there.
 
-Commands that start with "/" are handled by MDAgent itself and do not use the
+Commands that start with "/" are handled by Auto-MD itself and do not use the
 language model, so they cost no tokens: /runs, /chats, /open, /confirm, /new,
 /help, /quit.
 """
@@ -26,7 +26,7 @@ from . import backends
 
 TEXT = {
     "zh": {
-        "hello": "MDAgent 终端对话（语言模型：{backend}）。用一句话说要跑什么，按 Enter 发送。输入 /help 查看命令。",
+        "hello": "Auto-MD 终端对话（语言模型：{backend}）。用一句话说要跑什么，按 Enter 发送。输入 /help 查看命令。",
         "help": "命令（不用语言模型，不花 token）：\n"
                 "  /runs  列出这个项目的运行：状态、最近的进度和结果文件夹\n"
                 "  /last  在可以翻页的窗口里看上一条回复（长回复用它看全；按 q 回来）\n"
@@ -37,7 +37,7 @@ TEXT = {
                 "  /new   开始一个新对话（不同的案例用不同的对话）\n"
                 "  /quit  退出（正在跑的模拟不会停）\n"
                 "其他输入都发给语言模型，例如：“用 181L，看苯周围的口袋，开发测试，有问题也继续”。",
-        "you": "你> ", "agent": "MDAgent> ", "thinking": "（思考中…）",
+        "you": "你> ", "agent": "Auto-MD> ", "thinking": "（思考中…）",
         "changed": "改动的设置：", "none": "无", "command": "命令：", "check": "结构检查报告：",
         "ask_start": "开始运行？", "ask_stop": "停止运行？", "ask_resume": "继续运行？", "yes_no": " [y/N] ",
         "not_done": "没有执行。", "new_chat": "已开始新对话。", "no_last": "还没有回复可看。", "no_report": "{name} 还没有结果报告（运行结束时才写）。", "bye": "再见。正在跑的模拟会继续在后台运行。",
@@ -50,7 +50,7 @@ TEXT = {
         "untitled": "（无标题）",
     },
     "en": {
-        "hello": "MDAgent in the terminal (language model: {backend}). Say in one sentence what to run, then press "
+        "hello": "Auto-MD in the terminal (language model: {backend}). Say in one sentence what to run, then press "
                  "Enter. Type /help for commands.",
         "help": "Commands (no language model, no tokens):\n"
                 "  /runs  list the runs of this project: state, latest progress and result folder\n"
@@ -63,7 +63,7 @@ TEXT = {
                 "  /quit  leave (running simulations go on)\n"
                 "Everything else goes to the language model, for example: \"use 181L, the pocket around benzene, "
                 "development test, go on despite problems\".",
-        "you": "you> ", "agent": "MDAgent> ", "thinking": "(thinking…)",
+        "you": "you> ", "agent": "Auto-MD> ", "thinking": "(thinking…)",
         "changed": "Changed settings: ", "none": "none", "command": "Command: ", "check": "Structure check report:",
         "ask_start": "Start the run?", "ask_stop": "Stop the run?", "ask_resume": "Continue the run?",
         "yes_no": " [y/N] ", "not_done": "Nothing was done.", "new_chat": "Started a new conversation.",

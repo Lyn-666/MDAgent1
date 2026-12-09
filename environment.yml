@@ -1,6 +1,6 @@
 # Install with: bash scripts/install.sh. It reads the NVIDIA driver and keeps these two pins (combination A, driver
 # supports CUDA 12.9 or newer) or replaces them: B, CUDA 12.6 to 12.8 -> cuda-version 12.6/12.8 + openmm 8.4.0;
-# C, CUDA 11.8 to 12.5 -> cuda-version 11.8 + openmm 8.2.0. MDAgent needs OpenMM 8.2 or newer (pdbfixer 1.12).
+# C, CUDA 11.8 to 12.5 -> cuda-version 11.8 + openmm 8.2.0. Auto-MD needs OpenMM 8.2 or newer (pdbfixer 1.12).
 # AMD (ROCm 6/7): cuda-version, openmm and pdbfixer are dropped and come from pip (openmm[hip6/7]). macOS: no cuda-version.
 name: mdagent
 channels:

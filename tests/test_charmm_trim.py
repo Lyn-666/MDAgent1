@@ -1,4 +1,4 @@
-"""MDAgent's protein-only CHARMM36m copy (mdagent/data, for OpenMM 8.2) gives the same energies and forces as the full file.
+"""Auto-MD's protein-only CHARMM36m copy (mdagent/data, for OpenMM 8.2) gives the same energies and forces as the full file.
 
 The comparison needs OpenMM 8.3 or newer, where the full charmm36_2024.xml exists.
 """

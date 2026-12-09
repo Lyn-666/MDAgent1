@@ -11,7 +11,7 @@ from mdagent.experiment_a import (Design, Targets, allocate, compare_to_referenc
                                   model_pool, reference, run, select_items, write_outputs, z_bonferroni)
 
 FAST = [([0.7, 0.3], 8.0)]
-SMALL = Design(families=(1, 4), sequential=(4,), max_ns=40.0, budget_ns=320.0, scan_ns=10.0)
+SMALL = Design(doubling=(4,), families=(1, 4), sequential=(4,), max_ns=40.0, budget_ns=320.0, scan_ns=10.0)
 
 
 # --- basins --------------------------------------------------------------------------------------
@@ -101,7 +101,7 @@ def test_fewer_looks_allow_a_narrower_calibrated_interval():
 def test_the_experiment_runs_every_arm_and_writes_its_report(tmp_path):
     pool = model_pool(FAST, n_replicas=12, ns=40.0, seed=0)
     out = run(pool, SMALL, Targets(), trials=4, holdout=4, seed=0)
-    assert set(out["arms"]) == {"sequential_ci_4", "pilot_fixed", "agent"}
+    assert set(out["arms"]) == {"sequential_ci_4", "doubling_ci_4", "pilot_fixed", "agent"}
     assert out["independence"]["mode"] == "shared_pool" and out["independence"]["units"] == 1   # 8 usable, 8 per trial
     assert set(out["summary"]["fixed"]) == {"1", "4"}
     for t in out["arms"]["agent"]:
@@ -111,7 +111,7 @@ def test_the_experiment_runs_every_arm_and_writes_its_report(tmp_path):
         assert t["steps"][0]["planning"]                                           # the first look only plans
         assert set(t["items"]) == {"model1"}
     assert out["verdict"]["result"] in ("supported", "not_supported", "reference_inadequate")
-    assert set(out["verdict"]["vs_sequential_ci"]) == {"sequential_ci_4"}
+    assert set(out["verdict"]["vs_sequential_ci"]) == {"sequential_ci_4", "doubling_ci_4"}
     names = [p.name for p in write_outputs(out, tmp_path)]
     assert names == ["experiment_A.json", "experiment_A.md", "experiment_A_cost_accuracy.csv",
                      "experiment_A_cost_accuracy.svg"]

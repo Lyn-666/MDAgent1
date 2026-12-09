@@ -1,10 +1,10 @@
-# MDAgent: Molecular Dynamics from a Single Sentence
+# Auto-MD: Molecular Dynamics from a Single Sentence
 
 **An autonomous, uncertainty-aware agent for molecular dynamics simulations.**
 
-Describe what you want to learn about a molecular system in natural language. MDAgent handles structure retrieval, system preparation, simulation execution, trajectory analysis, and scientific reporting — all within your specified computational budget.
+Describe what you want to learn about a molecular system in natural language. Auto-MD handles structure retrieval, system preparation, simulation execution, trajectory analysis, and scientific reporting — all within your specified computational budget.
 
-Unlike conventional MD workflows that require predefined simulation lengths and replica counts, MDAgent continuously evaluates simulation progress and statistical uncertainty to determine whether additional sampling is needed.
+Unlike conventional MD workflows that require predefined simulation lengths and replica counts, Auto-MD continuously evaluates simulation progress and statistical uncertainty to determine whether additional sampling is needed.
 
 **The goal is simple: simulate only as much as necessary to answer your scientific question.**
 
@@ -21,7 +21,7 @@ Unlike conventional MD workflows that require predefined simulation lengths and 
 
 ## How It Works
 
-MDAgent transforms a natural language scientific question into an iterative, evidence-driven simulation workflow:
+Auto-MD transforms a natural language scientific question into an iterative, evidence-driven simulation workflow:
 
 1. **Understand** — Interpret the scientific question, identify target observables, and establish sampling requirements.
 2. **Prepare** — Retrieve or load the molecular structure, validate the system, and prepare simulation inputs.
@@ -31,9 +31,9 @@ MDAgent transforms a natural language scientific question into an iterative, evi
 6. **Decide** — Extend trajectories, allocate additional replicas, recommend alternative sampling methods, or stop.
 7. **Report** — Summarize scientific findings, remaining uncertainties, computational costs, and the rationale behind each decision.
 
-By default, MDAgent starts with three short independent replicas (never more than the replica limit you give) and iteratively allocates additional sampling based on the accumulated evidence.
+By default, Auto-MD starts with three short independent replicas (never more than the replica limit you give) and iteratively allocates additional sampling based on the accumulated evidence.
 
-The default computational limit is 10 replicas, each with a maximum simulation length of 2 µs. Users can override these limits according to their scientific objectives and available resources. When you set the limits yourself (for example "at most 2 replicas, 5 ns each"), MDAgent may still stop early once the results are precise enough, but it does not give up early: it runs up to your limits and then reports what the data show, with their uncertainty.
+The default computational limit is 10 replicas, each with a maximum simulation length of 2 µs. Users can override these limits according to their scientific objectives and available resources. When you set the limits yourself (for example "at most 2 replicas, 5 ns each"), Auto-MD may still stop early once the results are precise enough, but it does not give up early: it runs up to your limits and then reports what the data show, with their uncertainty.
 
 ## Supported Scientific Questions
 
@@ -46,9 +46,9 @@ The default computational limit is 10 replicas, each with a maximum simulation l
 | Does the structure remain stable? | RMSD, radius of gyration, structural stability assessment, RMSD–Rg free-energy surfaces, and conformational clustering. |
 | How much helix or strand does a peptide or region form? | Helix, strand and coil populations of each residue (DSSP) with uncertainty estimates. |
 
-**Peptides** can be given as a sequence instead of a structure file, for example `Ac-AAKAAAAKAA-NH2`. `Ac-` and `-NH2` give capped ends; without them the ends are charged. MDAgent builds the peptide in an extended conformation (or a helix, if you ask) and then treats it like a protein. Only the 20 standard amino acids are supported; modified residues, D-amino acids and cyclic peptides need a prepared Amber system.
+**Peptides** can be given as a sequence instead of a structure file, for example `Ac-AAKAAAAKAA-NH2`. `Ac-` and `-NH2` give capped ends; without them the ends are charged. Auto-MD builds the peptide in an extended conformation (or a helix, if you ask) and then treats it like a protein. Only the 20 standard amino acids are supported; modified residues, D-amino acids and cyclic peptides need a prepared Amber system.
 
-For structural stability assessments, MDAgent evaluates both structural fluctuations and the amount of accumulated sampling. By default, the stability criterion corresponds to a target upper departure rate of 10 events per µs, requiring approximately 300 ns of aggregate observation when no departures are detected under the assumed event-rate model.
+For structural stability assessments, Auto-MD evaluates both structural fluctuations and the amount of accumulated sampling. By default, the stability criterion corresponds to a target upper departure rate of 10 events per µs, requiring approximately 300 ns of aggregate observation when no departures are detected under the assumed event-rate model.
 
 More stringent requirements can be specified directly in natural language, for example:
 
@@ -60,9 +60,9 @@ More stringent requirements can be specified directly in natural language, for e
 - **Enhanced sampling** — Metadynamics with reweighting for supported equilibrium observables.
 - **Adaptive sampling** — Optional sampling strategy.
 
-When conventional MD fails to provide sufficient evidence within the allocated budget, MDAgent identifies the sampling limitation and recommends an appropriate alternative when supported.
+When conventional MD fails to provide sufficient evidence within the allocated budget, Auto-MD identifies the sampling limitation and recommends an appropriate alternative when supported.
 
-MDAgent currently does not support binding free-energy calculations.
+Auto-MD currently does not support binding free-energy calculations.
 
 ## Installation
 
@@ -75,7 +75,7 @@ MDAgent currently does not support binding free-energy calculations.
 - Conda (for example [Miniforge](https://github.com/conda-forge/miniforge))
 - A Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan)
 
-You do not need an API key, and you do not need to install the terminal programs yourself. The install script asks which account you use, installs Claude Code or Codex into the MDAgent environment, and helps you log in. Login works on a server without a browser: it shows a link that you open on any computer or phone.
+You do not need an API key, and you do not need to install the terminal programs yourself. The install script asks which account you use, installs Claude Code or Codex into the Auto-MD environment, and helps you log in. Login works on a server without a browser: it shows a link that you open on any computer or phone.
 
 ### 1. Clone the Repository
 
@@ -132,7 +132,7 @@ Successfully computed forces
 
 ## Quick Start
 
-Launch MDAgent:
+Launch Auto-MD:
 
 ```bash
 conda activate mdagent
@@ -141,15 +141,15 @@ mdagent start
 
 Select your preferred language, language model, and interaction interface.
 
-MDAgent supports both terminal-based interaction and a local web interface:
+Auto-MD supports both terminal-based interaction and a local web interface:
 
 http://localhost:8765
 
-**On a server you reach with SSH:** `localhost` on your laptop is not the server. MDAgent sees the SSH login and suggests "the same network" by default, so the terminal shows a link with the server's address that works on the laptop. If you choose "only this server", the terminal shows the port-forwarding command to run on the laptop (for example `ssh -N -L 8765:localhost:8765 you@server`); then open `http://localhost:8765` in the laptop's browser. From outside the server's network, use "from anywhere" (`--tunnel`).
+**On a server you reach with SSH:** `localhost` on your laptop is not the server. Auto-MD sees the SSH login and suggests "the same network" by default, so the terminal shows a link with the server's address that works on the laptop. If you choose "only this server", the terminal shows the port-forwarding command to run on the laptop (for example `ssh -N -L 8765:localhost:8765 you@server`); then open `http://localhost:8765` in the laptop's browser. From outside the server's network, use "from anywhere" (`--tunnel`).
 
 **On your phone or another computer:** when `mdagent start` asks, choose to let other devices in the same network open the page (or run `mdagent start --network`). The terminal then shows a link and a QR code; scan it with your phone. Only devices with this link can open the page. The web page also works well on phone screens. Use this only in a network you trust, because the connection is not encrypted.
 
-**From anywhere (also a phone on mobile data):** choose "from anywhere" when `mdagent start` asks (or run `mdagent start --tunnel`). MDAgent opens a free Cloudflare quick tunnel: the terminal shows an `https://….trycloudflare.com` link with the access code and a QR code. No Cloudflare account is needed and no port is opened on your computer. The first time, MDAgent downloads Cloudflare's program `cloudflared` (about 40 MB) into `~/.mdagent/bin/`. The connection is encrypted (HTTPS), but anyone with the whole link can use the chat, so do not share it. The address changes at every start. Large downloads (trajectories) can be slow through the tunnel.
+**From anywhere (also a phone on mobile data):** choose "from anywhere" when `mdagent start` asks (or run `mdagent start --tunnel`). Auto-MD opens a free Cloudflare quick tunnel: the terminal shows an `https://….trycloudflare.com` link with the access code and a QR code. No Cloudflare account is needed and no port is opened on your computer. The first time, Auto-MD downloads Cloudflare's program `cloudflared` (about 40 MB) into `~/.mdagent/bin/`. The connection is encrypted (HTTPS), but anyone with the whole link can use the chat, so do not share it. The address changes at every start. Large downloads (trajectories) can be slow through the tunnel.
 
 **The same conversation everywhere:** the web page on every device and the terminal chat show the same conversations. A message typed on the phone appears on the computer within a few seconds, and the other way round. Messages from running simulations appear in all places. A proposal (start, stop or continue a run) can be confirmed in any place, but only once. In the terminal, type `/chats` to list the conversations, `/open N` to continue one that was started on the web page, and `/confirm` to answer a proposal that was made there. When you choose the terminal, `mdagent start` asks whether to show the conversation as a web page too (only this computer, the same network, or from anywhere). The terminal then shows the link and QR code above the chat, and the page closes when you leave the terminal (`/quit`). `mdagent start --tunnel` or `--network` with the terminal skips this question. You can also keep the web server running in one terminal window and chat in a second terminal window.
 
@@ -175,7 +175,7 @@ To start a simulation, describe your molecular system and scientific question in
 
 > Investigate the conformational populations of the selected residues using conventional MD. If sampling is insufficient, recommend an alternative sampling strategy before exceeding the computational budget.
 
-MDAgent first validates the molecular structure and requests clarification if necessary. It then presents a proposed simulation plan for your approval.
+Auto-MD first validates the molecular structure and requests clarification if necessary. It then presents a proposed simulation plan for your approval.
 
 **No simulation is launched until you confirm the plan.**
 
@@ -212,13 +212,13 @@ You can request a predefined simulation protocol:
 
 ### Autonomous Resource Allocation
 
-Alternatively, allow MDAgent to dynamically allocate computational resources:
+Alternatively, allow Auto-MD to dynamically allocate computational resources:
 
 > Estimate the conformational populations with sufficient statistical precision. Decide how to allocate simulation time and replicas, but do not exceed my computational budget.
 
 ### User-Controlled Sampling Strategy
 
-You can explicitly specify whether MDAgent is allowed to change the sampling method:
+You can explicitly specify whether Auto-MD is allowed to change the sampling method:
 
 > Start with conventional MD. If sampling is insufficient, recommend enhanced sampling and ask for my approval before switching methods.
 
@@ -226,11 +226,11 @@ Alternatively:
 
 > Automatically select an appropriate sampling strategy to achieve the requested precision within my computational budget.
 
-When required information is missing or ambiguous, MDAgent requests clarification rather than silently making assumptions.
+When required information is missing or ambiguous, Auto-MD requests clarification rather than silently making assumptions.
 
-## When Does MDAgent Stop?
+## When Does Auto-MD Stop?
 
-MDAgent terminates sampling when one of the following conditions is met:
+Auto-MD terminates sampling when one of the following conditions is met:
 
 - **Target reached:** The requested event or scientific objective has been achieved.
 - **Sufficient evidence:** The predefined statistical precision and sampling requirements have been satisfied.
@@ -240,7 +240,7 @@ MDAgent terminates sampling when one of the following conditions is met:
 
 The stopping decision is accompanied by a documented scientific justification.
 
-Importantly, MDAgent distinguishes between obtaining a sufficiently supported result and simply completing a predefined simulation length.
+Importantly, Auto-MD distinguishes between obtaining a sufficiently supported result and simply completing a predefined simulation length.
 
 ## Practical Considerations
 
@@ -280,7 +280,7 @@ Reports are available in both English and Chinese. Trajectories, structural file
 
 Not every scientific question can be answered within a finite simulation budget.
 
-If the available trajectories do not provide sufficient statistical or conformational sampling, MDAgent explicitly reports **INSUFFICIENT EVIDENCE** instead of presenting an unsupported conclusion.
+If the available trajectories do not provide sufficient statistical or conformational sampling, Auto-MD explicitly reports **INSUFFICIENT EVIDENCE** instead of presenting an unsupported conclusion.
 
 The report identifies the unresolved scientific question, explains the sampling limitations, and recommends potential next steps.
 
@@ -293,13 +293,13 @@ This can lead to two common problems:
 - **Oversampling:** Computational resources are spent on simulations that have already satisfied the scientific objective.
 - **Undersampling:** Simulations terminate at a predefined length despite insufficient statistical evidence or inadequate conformational exploration.
 
-MDAgent takes a different approach: computational resources are allocated iteratively according to the scientific objective, accumulated evidence, and remaining uncertainty.
+Auto-MD takes a different approach: computational resources are allocated iteratively according to the scientific objective, accumulated evidence, and remaining uncertainty.
 
 Rather than asking:
 
 > How long should I run this simulation?
 
-MDAgent asks:
+Auto-MD asks:
 
 > What additional sampling is necessary to answer this scientific question?
 
@@ -312,4 +312,4 @@ The objective is not merely to automate molecular dynamics, but to make simulati
 
 ## License
 
-MDAgent is released under the MIT License.
+Auto-MD is released under the MIT License.

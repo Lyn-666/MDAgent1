@@ -107,6 +107,7 @@ class Design:
 
     replicas: int = 3              # the agent starts here (the same as the chat plan of a live run)
     sequential: tuple = (4, 8)     # Sequential-CI arms: this many replicas each, fixed
+    doubling: tuple = (4, 8)       # Doubling-CI arms: fixed replicas, looks at chunk_ns, 2 chunk_ns, 4 chunk_ns, ...
     chunk_ns: float = 5.0          # sequential_ci looks every chunk_ns; also the agent's first look
     max_ns: float = 100.0          # per replica (the pool length)
     budget_ns: float = 800.0       # production ns, all replicas together, for the adaptive arms
@@ -262,9 +263,64 @@ def _generator(spec: dict) -> np.ndarray:
     return q
 
 
-def family_truth(name: str) -> dict:
+def _spec(name) -> dict:
+    """A family given by name (FAMILIES) or as a spec dict (random_family)."""
+    return name if isinstance(name, dict) else FAMILIES[name]
+
+
+def family_name(name) -> str:
+    return name.get("name", "custom") if isinstance(name, dict) else name
+
+
+def random_family(seed: int, index: int) -> dict:
+    """A held-out synthetic family with random rates (second review, 2026-12-09).
+
+    The rules were tuned on FAMILIES, so those families cannot test them. These families are drawn after the rules
+    are frozen, from a seed nobody chose (heldout_seed: the commit of the frozen tag). Every family is a reversible
+    jump process (detailed balance), like equilibrium MD. One or two hidden groups, each with two basins:
+    - inside a group the basins exchange with a relaxation time of 0.05 to 2 ns (log-uniform), and the minor basin
+      holds 15 to 85 % of the group;
+    - two groups exchange with a time of 0.5 to 30 ns (log-uniform), the first group holding 20 to 80 %;
+    - half of the families start every replica in equilibrium, the other half in one hidden state chosen at random
+      (a biased or hidden-slow start; some of these cannot be answered by plain MD within the budget, and
+      INSUFFICIENT_EVIDENCE is then the right answer).
+    """
+    rng = np.random.default_rng([int(seed), int(index)])
+    groups = int(rng.integers(1, 3))
+    weights = [1.0] if groups == 1 else [float(rng.uniform(0.2, 0.8))]
+    if groups == 2:
+        weights.append(1.0 - weights[0])
+    show, pi, rates = [], [], {}
+    for g in range(groups):
+        p_minor = float(rng.uniform(0.15, 0.85))
+        k = 1.0 / float(np.exp(rng.uniform(np.log(0.05), np.log(2.0))))
+        a, b = 2 * g, 2 * g + 1
+        show += [0, 1]
+        pi += [weights[g] * (1 - p_minor), weights[g] * p_minor]
+        rates[(a, b)] = k * p_minor          # relaxation rate k; detailed balance holds inside the group
+        rates[(b, a)] = k * (1 - p_minor)
+    if groups == 2:
+        k_slow = 1.0 / float(np.exp(rng.uniform(np.log(0.5), np.log(30.0))))
+        for x1, x2 in ((0, 2), (1, 3)):
+            flux = k_slow * pi[x1] * pi[x2] / (pi[x1] + pi[x2])
+            rates[(x1, x2)] = flux / pi[x1]
+            rates[(x2, x1)] = flux / pi[x2]
+    start = "stationary" if rng.random() < 0.5 else int(rng.integers(0, len(show)))
+    return {"name": f"heldout_{index}", "show": show, "rates": rates, "start": start}
+
+
+def heldout_seed(commit: str) -> int:
+    """The seed of the held-out families: the first 8 hex digits of the frozen tag's commit. Nobody can choose it,
+    and it is fixed once the rules are frozen."""
+    text = commit.strip().lower()
+    if len(text) < 8 or any(c not in "0123456789abcdef" for c in text[:8]):
+        raise ValueError("give the commit hash of the frozen tag (at least 8 hex digits)")
+    return int(text[:8], 16)
+
+
+def family_truth(name) -> dict:
     """The equilibrium basin populations of a family (stationary distribution of its generator, lumped)."""
-    spec = FAMILIES[name]
+    spec = _spec(name)
     q = _generator(spec)
     a = np.vstack([q.T, np.ones(len(q))])
     pi = np.linalg.lstsq(a, np.r_[np.zeros(len(q)), 1.0], rcond=None)[0]
@@ -274,19 +330,21 @@ def family_truth(name: str) -> dict:
     return {"betaI": float(shown[0]), "betaII": float(shown[1])}
 
 
-def family_pool(name: str, seed: int = 0, n_replicas: int = 16, ns: float = 100.0, ns_per_frame: float = 0.01,
+def family_pool(name, seed: int = 0, n_replicas: int = 16, ns: float = 100.0, ns_per_frame: float = 0.01,
                 spread_deg: float = 15.0) -> BenchPool:
-    """A pool of one synthetic family (FAMILIES), exact jump-process trajectories sampled every ns_per_frame."""
+    """A pool of one synthetic family (a FAMILIES name or a random_family spec), exact jump-process trajectories
+    sampled every ns_per_frame."""
     from .basins import TURN_CENTRES
 
-    spec = FAMILIES[name]
+    spec = _spec(name)
+    name = family_name(name)
     q = _generator(spec)
     k, leave = len(q), -np.diag(q)
     rng = np.random.default_rng(seed)
     n = int(round(ns / ns_per_frame))
     times = np.arange(n) * ns_per_frame
     names = list(TURN_CENTRES)[:2]
-    truth = family_truth(name)
+    truth = family_truth(spec)
     if spec["start"] == "stationary":
         a = np.vstack([q.T, np.ones(k)])
         pi = np.clip(np.linalg.lstsq(a, np.r_[np.zeros(k), 1.0], rcond=None)[0], 0, None)
@@ -497,6 +555,37 @@ def run_sequential_ci(pool, order, design, targets, ref, model, n: int) -> Trial
     return t
 
 
+def doubling_schedule(design: Design, n: int, pool_ns: float) -> list:
+    """Look lengths of Doubling-CI: chunk_ns, then twice the last length, up to the cap (budget / n, max_ns)."""
+    cap = min(design.max_ns, design.budget_ns / n, pool_ns)
+    out, ns = [], design.chunk_ns
+    while ns < cap - 1e-9:
+        out.append(round(ns, 6))
+        ns *= 2
+    out.append(round(cap, 6))
+    return out
+
+
+def run_doubling_ci(pool, order, design, targets, ref, model, n: int) -> Trial:
+    """The conventional sequential rule with few looks (second review, 2026-12-09): n replicas, fixed; a look at
+    every doubling of the length; Bonferroni over those looks. It separates the value of looking rarely, which
+    this rule also has, from the value of the agent's allocation."""
+    sched = doubling_schedule(design, n, pool.ns_per_replica)
+    z = z_bonferroni(targets.alpha, len(sched))
+    t = Trial(f"doubling_ci_{n}")
+    for looks, ns in enumerate(sched, 1):
+        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z)
+        t.path.append((cost_mod.of([ns] * n, model, looks=looks).compute_ns,
+                       max(offline[k]["population_error"] for k in pool.labels),
+                       all(offline[k]["populations"] for k in pool.labels)))
+        if all(online[k]["populations"] for k in pool.labels):
+            t.decision, t.reason, t.kind = STOP, "every population interval is narrow enough and sampling is adequate", "converged"
+            break
+        t.decision, t.reason, t.kind = INSUFFICIENT, "the budget is used up before the populations were precise", "budget_used"
+    _close(t, pool, design, targets, ests, online, offline, n, ns, looks, model)
+    return t
+
+
 def run_agent(pool, order, design, targets, ref, model) -> Trial:
     """The agent: allocation.next_step, the same rule the live run loop uses."""
     z = z_bonferroni(targets.alpha, design.agent_looks)
@@ -606,7 +695,7 @@ def run(pool: BenchPool | None, design: Design | None = None, targets: Targets |
     Otherwise trials draw from one shared pool and the summary says how few independent units that is.
     """
     design, targets = design or Design(), targets or Targets()
-    need = max([design.replicas, design.max_replicas, *design.families, *design.sequential])
+    need = max([design.replicas, design.max_replicas, *design.families, *design.sequential, *design.doubling])
     if pool_factory is not None:
         pool = pool_factory(seed)
         ref = truth_reference(pool_factory(seed + 10_000), design, targets)
@@ -618,7 +707,7 @@ def run(pool: BenchPool | None, design: Design | None = None, targets: Targets |
         usable = [i for i in range(pool.n_replicas) if i not in held]
         ref = reference(pool, held, design, targets)
     model = cost_mod.CostModel(equilibration_ns=pool.equilibration_ns, n_parallel=n_parallel, ns_per_day=ns_per_day)
-    least = max([design.replicas, *design.families, *design.sequential])
+    least = max([design.replicas, *design.families, *design.sequential, *design.doubling])
     if len(usable) < least:
         raise ValueError(f"{len(usable)} pool replicas are left for the methods, but a method needs {least}. "
                          "Use a larger pool or a smaller --holdout.")
@@ -638,6 +727,7 @@ def run(pool: BenchPool | None, design: Design | None = None, targets: Targets |
                 "independent group(s) of data exist, and the intervals use that number")
     rng = random.Random(seed + 1)
     adaptive = {**{f"sequential_ci_{n}": [] for n in design.sequential},
+                **{f"doubling_ci_{n}": [] for n in design.doubling},
                 **({"pilot_fixed": []} if design.pilot_fixed else {}), "agent": []}
     fixed = {n: [] for n in design.families}
     for k in range(trials):
@@ -651,6 +741,8 @@ def run(pool: BenchPool | None, design: Design | None = None, targets: Targets |
             rng.shuffle(order)
         for n in design.sequential:
             adaptive[f"sequential_ci_{n}"].append(run_sequential_ci(pool_k, order, design, targets, ref, model, n))
+        for n in design.doubling:
+            adaptive[f"doubling_ci_{n}"].append(run_doubling_ci(pool_k, order, design, targets, ref, model, n))
         if design.pilot_fixed:
             adaptive["pilot_fixed"].append(run_pilot_fixed(pool_k, order, design, targets, ref, model))
         adaptive["agent"].append(run_agent(pool_k, order, design, targets, ref, model))
@@ -796,7 +888,7 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
     a = s["agent"]
     c1 = a["success_rate"] >= tg["reliability"] and a["false_stop_rate"] <= tg["false_stop_max"]
     seq = {}
-    for arm in (k for k in out["arms"] if k.startswith("sequential_ci") or k == "pilot_fixed"):
+    for arm in (k for k in out["arms"] if k.startswith(("sequential_ci", "doubling_ci")) or k == "pilot_fixed"):
         q = s[arm]
         reliable = q["success_rate"] >= tg["reliability"] and q["false_stop_rate"] <= tg["false_stop_max"]
         ag = [t["cost"]["compute_ns"] for t in out["arms"]["agent"]]
@@ -836,8 +928,8 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
             "compute_ns": cost_full, "accurate_rate": f["accurate_rate"][i],
             "agent_saving": round(1 - a["compute_ns_median"] / cost_full, 3) if cost_full else None}
     failed = [why for ok, why in ((c1, "not reliable enough"),
-                                  (c2 is not False, "not better than every Sequential-CI arm and the pilot-then-fixed plan "
-                                       "at the same reliability"),
+                                  (c2 is not False, "not better than every Sequential-CI and Doubling-CI arm and the "
+                                       "pilot-then-fixed plan at the same reliability"),
                                   (c3, "not cheaper than every fixed plan at the same reliability")) if not ok]
     result = ("reference_inadequate" if not ref_ok else "supported" if not failed else "not_supported")
     return {"result": result, "failed": failed if ref_ok else ["the reference is not precise enough"],
@@ -845,6 +937,147 @@ def verdict(out: dict, bootstrap: int = 4000) -> dict:
             "reliable": c1, "vs_sequential_ci": seq, "vs_pilot_fixed": pilot, "better_than_sequential_ci": c2,
             "independence": out.get("independence", {}),
             "vs_fixed": fam, "cheaper_than_fixed": c3, "vs_literature_protocols": literature}
+
+
+# ---------------------------------------------------------------------------------------------
+# Across families: is the agent robust, and is it cheaper? (the paper's two claims, second review 2026-12-09)
+
+def _cost_per_answer(ts: list, idx: list, false_stop_max: float) -> float:
+    """Mean compute per correct answer (mean compute_ns / success rate) over the trials idx; infinite when the
+    arm never answers correctly or stops wrongly more often than allowed (the safety gate)."""
+    n = len(idx)
+    ok = sum(ts[i]["outcome"] == "correct_stop" for i in idx)
+    bad = sum(ts[i]["outcome"] == "false_stop" for i in idx)
+    if ok == 0 or bad / n > false_stop_max + 1e-12:
+        return float("inf")
+    return float(np.mean([ts[i]["cost"]["compute_ns"] for i in idx])) / (ok / n)
+
+
+def _ratios(outs: dict, picks: dict, false_stop_max: float) -> tuple[dict, list]:
+    """Cost ratio of every arm to the best arm of each family (regret); families that no arm answers are left out."""
+    ratios, answerable = {}, []
+    for fam, out in outs.items():
+        cost = {a: _cost_per_answer(ts, picks[fam], false_stop_max) for a, ts in out["arms"].items()}
+        best = min(cost.values())
+        if not np.isfinite(best):
+            continue
+        answerable.append(fam)
+        for a, c in cost.items():
+            ratios.setdefault(a, {})[fam] = c / best
+    return ratios, answerable
+
+
+def _worst_and_mean(r: dict) -> tuple[float, float]:
+    vals = list(r.values())
+    if not vals:
+        return float("nan"), float("nan")
+    worst = max(vals)
+    mean = float(np.exp(np.mean(np.log(vals)))) if all(np.isfinite(vals)) else float("inf")
+    return worst, mean
+
+
+def robustness(outs: dict, false_stop_max: float = 0.1, bootstrap: int = 2000, seed: int = 0,
+               confidence: float = 0.95) -> dict:
+    """The two claims across families, from runs with paired trials (the same pool for every arm in a trial).
+
+    Cost per correct answer C = mean compute / success rate; an arm that stops wrongly more often than
+    false_stop_max gets C = infinity in that family. The regret ratio R = C / (the least C of any arm in that
+    family). Families where no arm answers are left out of R and judged on safety only.
+    - Robust: the agent's worst R over the families is lower than every baseline's worst R.
+    - Cheaper: the agent's geometric mean of R is lower than every baseline's.
+    A claim is supported against a baseline when it holds in at least `confidence` of bootstrap resamples (trials
+    resampled within each family, the same draw for every arm), and supported overall when it is against every
+    baseline and the agent is safe in every family.
+    """
+    names = list(outs)
+    n_trials = {f: len(next(iter(outs[f]["arms"].values()))) for f in names}
+    full = {f: list(range(n_trials[f])) for f in names}
+    ratios, answerable = _ratios(outs, full, false_stop_max)
+    arms = list(next(iter(outs.values()))["arms"])
+    point = {a: dict(zip(("worst", "geomean"), _worst_and_mean(ratios.get(a, {})))) for a in arms}
+    safety = {f: {a: sum(t["outcome"] == "false_stop" for t in ts) / len(ts) for a, ts in outs[f]["arms"].items()}
+              for f in names}
+    agent_safe = all(v["agent"] <= false_stop_max + 1e-12 for v in safety.values())
+    rng = np.random.default_rng(seed)
+    wins = {a: {"worst": 0, "geomean": 0} for a in arms if a != "agent"}
+    draws = {"worst": [], "geomean": []}
+    for _ in range(bootstrap):
+        picks = {f: list(rng.integers(0, n_trials[f], n_trials[f])) for f in names}
+        r, _ans = _ratios(outs, picks, false_stop_max)
+        st = {a: _worst_and_mean(r.get(a, {})) for a in arms}
+        draws["worst"].append(st["agent"][0])
+        draws["geomean"].append(st["agent"][1])
+        for a in wins:
+            wins[a]["worst"] += st["agent"][0] < st[a][0]
+            wins[a]["geomean"] += st["agent"][1] < st[a][1]
+    share = {a: {k: v / bootstrap for k, v in w.items()} for a, w in wins.items()}
+
+    def interval(xs):
+        xs = sorted(x for x in xs if np.isfinite(x))
+        if not xs:
+            return [float("inf"), float("inf")]
+        return [round(xs[int(0.025 * (len(xs) - 1))], 3), round(xs[int(0.975 * (len(xs) - 1))], 3)]
+
+    robust = agent_safe and bool(share) and all(v["worst"] >= confidence for v in share.values())
+    cheaper = agent_safe and bool(share) and all(v["geomean"] >= confidence for v in share.values())
+    return {"answerable_families": answerable, "unanswerable_families": [f for f in names if f not in answerable],
+            "false_stop_max": false_stop_max, "agent_safe": agent_safe, "false_stop_rate": safety,
+            "ratios": {a: {f: round(x, 3) for f, x in r.items()} for a, r in ratios.items()},
+            "point": {a: {k: round(v, 3) for k, v in p.items()} for a, p in point.items()},
+            "agent_interval": {k: interval(v) for k, v in draws.items()},
+            "bootstrap_share_agent_lower": share, "confidence": confidence, "bootstrap": bootstrap,
+            "robust": robust, "cheaper": cheaper}
+
+
+def suite(families: list, design: Design | None = None, targets: Targets | None = None, trials: int = 30,
+          seed: int = 0, n_replicas: int = 16, ns: float = 100.0, bootstrap: int = 2000) -> dict:
+    """Every method on every family (names or random_family specs), fresh pools, paired trials; then `robustness`."""
+    import dataclasses
+
+    design, targets = design or Design(), targets or Targets()
+    outs = {}
+    for fam in families:
+        def factory(sd, fam=fam):
+            return family_pool(fam, sd, n_replicas, ns)
+        outs[family_name(fam)] = run(None, dataclasses.replace(design), targets, trials=trials, seed=seed,
+                                     pool_factory=factory)
+    return {"families": outs, "specs": {family_name(f): f for f in families if isinstance(f, dict)},
+            "robustness": robustness(outs, targets.false_stop_max, bootstrap, seed)}
+
+
+def suite_markdown(res: dict) -> str:
+    rb, outs = res["robustness"], res["families"]
+    arms = list(next(iter(outs.values()))["arms"])
+    fams = list(outs)
+    L = ["# Experiment A across families: robust and cheaper?", "",
+         f"Written {time.strftime('%Y-%m-%d %H:%M')}. Fresh pools per trial, every arm on the same pools; reference = "
+         "known truth. Cost per correct answer = mean compute / success rate; an arm with more false stops than "
+         f"{rb['false_stop_max']:.0%} in a family gets no finite cost there. Regret = cost per correct answer / the "
+         "least of any arm in that family.", "",
+         f"- **Robust** (the agent's worst regret is lower than every baseline's): **{'supported' if rb['robust'] else 'not supported'}**",
+         f"- **Cheaper** (the agent's geometric-mean regret is lower than every baseline's): **{'supported' if rb['cheaper'] else 'not supported'}**",
+         f"- The agent is safe in every family (false stops ≤ {rb['false_stop_max']:.0%}): {'yes' if rb['agent_safe'] else 'no'}",
+         f"- Agent worst regret {rb['point']['agent']['worst']:g} (95% bootstrap {rb['agent_interval']['worst']}), "
+         f"geometric mean {rb['point']['agent']['geomean']:g} ({rb['agent_interval']['geomean']}).",
+         f"- Families that no method answers (judged on safety only): {', '.join(rb['unanswerable_families']) or 'none'}.",
+         "", "## Regret per family (1 = the best method there; inf = never right, or unsafe)", "",
+         "| Method | " + " | ".join(rb["answerable_families"]) + " | Worst | Geometric mean | Share of resamples where the agent is lower (worst / mean) |",
+         "|---|" + "---|" * (len(rb["answerable_families"]) + 3)]
+    for a in arms:
+        r = rb["ratios"].get(a, {})
+        sh = rb["bootstrap_share_agent_lower"].get(a)
+        L.append(f"| {_arm_title(a)} | " + " | ".join(f"{r.get(f, float('nan')):g}" for f in rb["answerable_families"])
+                 + f" | {rb['point'][a]['worst']:g} | {rb['point'][a]['geomean']:g} | "
+                 + ("-" if sh is None else f"{sh['worst']:.0%} / {sh['geomean']:.0%}") + " |")
+    L += ["", "## Each family: success / false stops / median compute ns", "",
+          "| Method | " + " | ".join(fams) + " |", "|---|" + "---|" * len(fams)]
+    for a in arms:
+        cells = []
+        for f in fams:
+            x = outs[f]["summary"][a]
+            cells.append(f"{x['success_rate']:.0%} / {x['false_stop_rate']:.0%} / {x['compute_ns_median']:.0f}")
+        L.append(f"| {_arm_title(a)} | " + " | ".join(cells) + " |")
+    return "\n".join(L) + "\n"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -871,7 +1104,7 @@ def sensitivity(families: list, design: Design | None = None, targets: Targets |
             return family_pool(fam, sd, n_replicas, ns)
         for name, values in (constants or SENSITIVITY).items():
             for value in values:
-                d = dataclasses.replace(base_d, sequential=(), families=(), pilot_fixed=False)
+                d = dataclasses.replace(base_d, sequential=(), doubling=(), families=(), pilot_fixed=False)
                 t = dataclasses.replace(base_t)
                 if name == "min_transitions":
                     t = dataclasses.replace(t, min_transitions=int(value))
@@ -903,7 +1136,7 @@ def sensitivity_markdown(rows: list[dict]) -> str:
 # ---------------------------------------------------------------------------------------------
 # Output: experiment_A.json, experiment_A.md, cost_accuracy.csv and cost_accuracy.svg.
 
-ARM_TITLES = {"agent": "MD Agent", "sequential_ci_4": "Sequential-CI, 4 replicas",
+ARM_TITLES = {"agent": "Auto-MD", "sequential_ci_4": "Sequential-CI, 4 replicas",
               "sequential_ci_8": "Sequential-CI, 8 replicas", "pilot_fixed": "Pilot, then a fixed plan"}
 
 
@@ -912,6 +1145,8 @@ def _arm_title(arm: str) -> str:
         return ARM_TITLES[arm]
     if arm.startswith("sequential_ci_"):
         return f"Sequential-CI, {arm.split('_')[-1]} replicas"
+    if arm.startswith("doubling_ci_"):
+        return f"Doubling-CI, {arm.split('_')[-1]} replicas"
     return arm
 
 
@@ -1186,7 +1421,7 @@ def markdown(out: dict, svg_name: str, csv_name: str) -> str:
           f"- Tolerances: populations {tg['population']:g}, dG {tg['dg_kt']:g} kT, rates {tg['rate_rel']:.0%}, "
           f"landscape JS {tg['landscape_js']:g} bits; alpha {tg['alpha']:g}; at least {tg['min_transitions']} "
           "transitions per replica before an occupancy counts.",
-          f"- Every method: burn-in {d.get('burn_in', 'none')} (auto = automated equilibration detection per replica, "
+          f"- Every method: burn-in {d.get('burn_in', 'none')} (auto = automated equilibration detection, one start for the replicas, "
           f"Chodera 2016; the cut part is still paid for); Student's t where the replica spread is real (chi-square): "
           f"{'yes' if d.get('t_dist') else 'no'}.",
           f"- Agent: starts with {d['replicas']} replicas; one planning look at {d['chunk_ns']:g} ns that may not stop; "
@@ -1194,6 +1429,9 @@ def markdown(out: dict, svg_name: str, csv_name: str) -> str:
           f"budget {d['budget_ns']:g} ns, at most {d['max_replicas']} replicas of {d['max_ns']:g} ns.",
           f"- Sequential-CI: {', '.join(str(n) for n in d['sequential'])} replicas, a look every {d['chunk_ns']:g} ns, "
           "intervals calibrated for all its looks.",
+          f"- Doubling-CI: {', '.join(str(n) for n in d.get('doubling', ())) or 'none'} replicas, looks at "
+          f"{d['chunk_ns']:g}, {2 * d['chunk_ns']:g}, {4 * d['chunk_ns']:g} ns and so on (each look doubles the length), "
+          "intervals calibrated for those looks.",
           "- Fixed plans: " + ", ".join(f"{n} replica(s)" for n in d["families"]) + f", scanned every {d['scan_ns']:g} ns.",
           "- New replicas start from the same prepared structure with new seeds; no method restarts from a chosen "
           "frame.",

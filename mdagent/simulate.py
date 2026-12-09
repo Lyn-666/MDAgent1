@@ -45,7 +45,7 @@ class ProteinDCDReporter:
 
     The same file as OpenMM's DCDReporter(atomSubset=...), which exists only from OpenMM 8.3. This class also
     works on OpenMM 8.2, the last version built for CUDA 11.8 and CUDA 12.0 to 12.5, so that older NVIDIA
-    drivers can run MDAgent (see scripts/install.sh).
+    drivers can run Auto-MD (see scripts/install.sh).
     """
 
     def __init__(self, file, report_interval: int, atom_subset):

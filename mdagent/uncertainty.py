@@ -24,7 +24,7 @@ too narrow at the moment it decides to stop (the "peeking" problem). `Precision`
 holds the tolerance the user asked for and says how wide the interval has to be:
 
 - "standard_error": the plain standard error must be at most the tolerance. This
-  is the oldest behaviour of MDAgent and stays the default, so that runs made
+  is the oldest behaviour of Auto-MD and stays the default, so that runs made
   before this existed mean the same thing.
 - "confidence": a (1 - alpha) interval, with the alpha divided over the number of
   decision points that are planned in advance (Bonferroni). The number of looks is

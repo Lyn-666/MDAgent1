@@ -295,7 +295,7 @@ def check_structure(path: str | Path, chains: list[str] | None = None, keep_tags
     metals = sorted(n for n in het_names if n in STRUCTURAL_METALS)
     if metals:
         res.problem(f"Metal ion(s) {', '.join(metals)} found. They may be needed for the protein structure, "
-                    "and MDAgent would remove them.",
+                    "and Auto-MD would remove them.",
                     "Prepare the system with the metal site yourself (for example with tleap and MCPB) and use "
                     "--prmtop/--inpcrd, or accept that the metal is removed with --accept-problems.")
     check_ions = sorted(n for n in het_names if n in CHECK_METALS)

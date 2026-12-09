@@ -11,7 +11,7 @@ about: Something failed or did not work as described
 
 **What you expected**
 
-**MDAgent version** (first line of the log):
+**Auto-MD version** (first line of the log):
 
 **Computer**
 - OS (e.g. Ubuntu 22.04):

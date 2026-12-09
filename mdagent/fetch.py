@@ -42,7 +42,7 @@ def fetch_pdb(pdb_id: str, root: Path = Path("."), opener=None) -> tuple[Path, b
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise ValueError(f"The PDB has no file in PDB format for {pid}. The ID may be wrong, or the entry may "
-                             "exist only in mmCIF format (large structures), which MDAgent cannot read yet.") from e
+                             "exist only in mmCIF format (large structures), which Auto-MD cannot read yet.") from e
         raise ValueError(f"Download of {pid} failed: HTTP {e.code}.") from e
     except urllib.error.URLError as e:
         raise ValueError(f"Download of {pid} failed: {e.reason}. Check the internet connection.") from e

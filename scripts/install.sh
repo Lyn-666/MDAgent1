@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install MDAgent, or repair an existing install, with fixed CUDA and OpenMM versions that this computer can run.
+# Install Auto-MD, or repair an existing install, with fixed CUDA and OpenMM versions that this computer can run.
 #
 #   bash scripts/install.sh           install, or repair an existing install
 #   bash scripts/install.sh --check   only report what this computer supports and what would be installed
@@ -33,7 +33,7 @@ set -euo pipefail
 ENV_NAME="${MDAGENT_ENV:-mdagent}"
 A_CUDA="12.9"; A_OPENMM="8.6.1"
 B_CUDA="12.6"; B_OPENMM="8.4.0"      # B_CUDA: the lowest driver CUDA version for combination B
-C_CUDA="11.8"; C_OPENMM="8.2.0"      # also the lowest driver CUDA version MDAgent supports
+C_CUDA="11.8"; C_OPENMM="8.2.0"      # also the lowest driver CUDA version Auto-MD supports
 H_OPENMM="8.6.1"; H_PDBFIXER="1.12.0"  # AMD: pip packages OpenMM-HIP-6 / OpenMM-HIP-7 exist for Linux x86-64
 M_OPENMM="8.6.1"
 CHECK_ONLY=0
@@ -106,7 +106,7 @@ elif [ -z "$cuda" ] && { [ -n "$amd_gpus" ] || [ -n "$hip_major" ]; }; then
         echo "OpenMM's HIP packages need glibc 2.34 or newer (for example Ubuntu 22.04, RHEL 9); this computer has $glibc."
         exit 1
     elif [ -z "$hip_major" ] || [ "$hip_major" -lt 6 ]; then
-        echo "MDAgent needs ROCm 6 or 7 for AMD GPUs (found: ${hip_major:-no version}). Install it with AMD's"
+        echo "Auto-MD needs ROCm 6 or 7 for AMD GPUs (found: ${hip_major:-no version}). Install it with AMD's"
         echo "instructions (https://rocm.docs.amd.com), reboot, and run this script again."
         exit 1
     elif [ "$hip_major" -gt 7 ]; then
@@ -123,7 +123,7 @@ elif [ -z "$cuda" ]; then
         echo "This computer has an AMD graphics device. To use it, install ROCm 6 or 7 (https://rocm.docs.amd.com)"
         echo "and run this script again; integrated graphics are usually not supported by ROCm."
     fi
-    echo "MDAgent installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) without a GPU. That is fine for short tests"
+    echo "Auto-MD installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM) without a GPU. That is fine for short tests"
     echo "on the CPU, but real runs need a GPU (NVIDIA with its driver, or AMD with ROCm)."
 elif [ -n "$cc_min" ] && ! version_ge "$cc_min" "5.0"; then
     # Kepler and older (compute capability below 5.0): their last drivers support at most CUDA 11.4.
@@ -131,10 +131,10 @@ elif [ -n "$cc_min" ] && ! version_ge "$cc_min" "5.0"; then
     cuda_pin="cuda-version=$C_CUDA"; openmm_pin="openmm=$C_OPENMM"
     export CONDA_OVERRIDE_CUDA="$C_CUDA"     # let conda install the CUDA parts; they are not used
     say "This GPU (compute capability $cc_min) is too old for OpenMM with CUDA."
-    echo "MDAgent installs combination C (CUDA $C_CUDA, OpenMM $C_OPENMM) and will try the OpenCL platform instead"
+    echo "Auto-MD installs combination C (CUDA $C_CUDA, OpenMM $C_OPENMM) and will try the OpenCL platform instead"
     echo "(slower). For real runs, use a newer NVIDIA GPU (2014 or later)."
 elif ! version_ge "$cuda" "$C_CUDA"; then
-    say "The NVIDIA driver supports CUDA $cuda, but MDAgent needs a driver that supports CUDA $C_CUDA or newer."
+    say "The NVIDIA driver supports CUDA $cuda, but Auto-MD needs a driver that supports CUDA $C_CUDA or newer."
     echo "Please update the NVIDIA driver (driver 520 or newer supports CUDA $C_CUDA; 575 or newer supports"
     echo "CUDA $A_CUDA), reboot, and run this script again. Without the update OpenMM cannot use this GPU with CUDA."
     exit 1
@@ -225,8 +225,8 @@ EOF
     fi
 fi
 
-# --- 5. MDAgent itself, then a check that OpenMM really runs on the GPU.
-say "Installing MDAgent into '$ENV_NAME'."
+# --- 5. Auto-MD itself, then a check that OpenMM really runs on the GPU.
+say "Installing Auto-MD into '$ENV_NAME'."
 conda run -n "$ENV_NAME" python -m pip install -e . --quiet
 
 say "Checking OpenMM."
@@ -254,7 +254,7 @@ for failure in openmm.Platform.getPluginLoadFailures():
 elif [ "$kind" = mac ]; then
     if ! platform_ok OpenCL; then
         gpu_ok=0
-        say "OpenMM is installed, but OpenCL does not work on this Mac; MDAgent would run on the CPU only."
+        say "OpenMM is installed, but OpenCL does not work on this Mac; Auto-MD would run on the CPU only."
         echo "Please send this whole output to the person who invited you."
     fi
 elif [ "$use_cuda" = 1 ] && platform_ok CUDA; then
@@ -338,7 +338,7 @@ if [ "$llm_ok" = 0 ] && [ "$choice" != none ]; then
     echo "Run this script again and choose one, or log in later as shown above."
 fi
 if [ "$gpu_ok" = 1 ] && { [ "$llm_ok" = 1 ] || [ "$choice" = none ]; }; then
-    say "Done. Start MDAgent with:  conda activate $ENV_NAME && mdagent start"
+    say "Done. Start Auto-MD with:  conda activate $ENV_NAME && mdagent start"
 else
     exit 1
 fi

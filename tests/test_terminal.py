@@ -269,7 +269,7 @@ def test_terminal_follows_a_conversation_from_the_web_page(project):
     assert "1) run 181L from my phone" in text and "open proposal" in text
     assert started == ["phone"]
     assert "you (web page or other device)> typed on the laptop" in text
-    assert "MDAgent> answer on the web page" in text
+    assert "Auto-MD> answer on the web page" in text
     texts = [h["text"] for h in web.store.find(r["chat"]).history]
     assert texts[-2:] == ["next question", "terminal reply"]        # the terminal wrote into the same chat
 

@@ -43,7 +43,7 @@ class ForceFieldPreset:
 
 
 def _charmm36m_files() -> tuple[str, ...]:
-    """OpenMM's CHARMM36m files (OpenMM 8.3 and newer), or MDAgent's protein-only copy of them.
+    """OpenMM's CHARMM36m files (OpenMM 8.3 and newer), or Auto-MD's protein-only copy of them.
 
     OpenMM 8.2 (combination C of scripts/install.sh, for older NVIDIA drivers) does not have charmm36_2024.xml and
     runs out of memory reading it. mdagent/data holds a protein-only subset (scripts/trim_charmm36m.py) and the
@@ -316,7 +316,7 @@ def build_system(
     target_set = set(target or [])
     notes: list[str] = [f"Force field: {preset.description}."]
     if any(f.endswith("charmm36m_protein.xml") for f in preset.files):
-        notes.append("This OpenMM version has no charmm36_2024.xml, so MDAgent uses its own protein-only copy of it "
+        notes.append("This OpenMM version has no charmm36_2024.xml, so Auto-MD uses its own protein-only copy of it "
                      "(same parameters).")
     warnings: list[str] = []
 

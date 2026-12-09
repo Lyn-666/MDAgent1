@@ -194,7 +194,7 @@ def test_web_server(project):
         return json.loads(urllib.request.urlopen(req).read())
 
     try:
-        assert b"MDAgent" in urllib.request.urlopen(base + "/").read()
+        assert b"Auto-MD" in urllib.request.urlopen(base + "/").read()
         assert get("/api/runs") == [] and get("/api/chats") == []
         r = post("/api/chat", {"text": "第一个案例"})
         assert r["reply"] == "你好" and r["title"] == "第一个案例"

@@ -1,4 +1,4 @@
-# Install MDAgent on native Windows, or repair an existing install, with fixed CUDA and OpenMM versions.
+# Install Auto-MD on native Windows, or repair an existing install, with fixed CUDA and OpenMM versions.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1           install, or repair an existing install
 #   powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Check    only report what would be installed
@@ -51,7 +51,7 @@ if (-not $Check -and -not $Conda) {
 }
 # Runs a program in the environment, shows its output, and returns only its exit code.
 # --no-capture-output: conda would otherwise print the program's output again in the old Windows code page and
-# fail on characters such as the Greek letters in MDAgent's help.
+# fail on characters such as the Greek letters in Auto-MD's help.
 function CondaRun { & $Conda run --no-capture-output -n $EnvName @args | Out-Host; return $LASTEXITCODE }
 
 # --- 1. The NVIDIA driver: the CUDA version it supports, and the GPUs with their compute capability.
@@ -75,16 +75,16 @@ $cudaPin = "cuda-version=$A_CUDA"; $openmmPin = "openmm=$A_OPENMM"; $gpuPlatform
 if (-not $cuda) {
     $gpuPlatform = "OpenCL"
     Say "No NVIDIA driver found (nvidia-smi is missing or failed)."
-    Write-Host "MDAgent installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM). It runs on the CPU (short tests only),"
+    Write-Host "Auto-MD installs combination A (CUDA $A_CUDA, OpenMM $A_OPENMM). It runs on the CPU (short tests only),"
     Write-Host "or on another GPU through OpenCL if its driver provides OpenCL (checked at the end)."
 } elseif ($ccMin -and -not (VersionGe $ccMin "5.0")) {
     $gpuPlatform = "OpenCL"
     $cudaPin = "cuda-version=$C_CUDA"; $openmmPin = "openmm=$C_OPENMM"
     $env:CONDA_OVERRIDE_CUDA = $C_CUDA
     Say "This GPU (compute capability $ccMin) is too old for OpenMM with CUDA."
-    Write-Host "MDAgent installs combination C (CUDA $C_CUDA, OpenMM $C_OPENMM) and will try OpenCL instead (slower)."
+    Write-Host "Auto-MD installs combination C (CUDA $C_CUDA, OpenMM $C_OPENMM) and will try OpenCL instead (slower)."
 } elseif (-not (VersionGe $cuda $C_CUDA)) {
-    Say "The NVIDIA driver supports CUDA $cuda, but MDAgent needs a driver that supports CUDA $C_CUDA or newer."
+    Say "The NVIDIA driver supports CUDA $cuda, but Auto-MD needs a driver that supports CUDA $C_CUDA or newer."
     Write-Host "Please update the NVIDIA driver (driver 520 or newer supports CUDA $C_CUDA), restart Windows, and run"
     Write-Host "this script again."
     exit 1
@@ -135,9 +135,9 @@ if (-not (EnvExists)) {
 }
 & $Conda env config vars set -n $EnvName PYTHONUTF8=1 | Out-Null
 
-# --- 4. MDAgent itself, then a check that OpenMM really runs on the GPU.
-Say "Installing MDAgent into '$EnvName'."
-if ((CondaRun python -m pip install -e . --quiet) -ne 0) { Say "pip could not install MDAgent."; exit 1 }
+# --- 4. Auto-MD itself, then a check that OpenMM really runs on the GPU.
+Say "Installing Auto-MD into '$EnvName'."
+if ((CondaRun python -m pip install -e . --quiet) -ne 0) { Say "pip could not install Auto-MD."; exit 1 }
 Say "Checking OpenMM."
 $null = CondaRun python -m openmm.testInstallation
 $gpuOk = $true
@@ -150,7 +150,7 @@ if ((CondaRun python -m mdagent.envcheck $gpuPlatform) -ne 0) {
         }
         Write-Host "Please send this whole output and the output of nvidia-smi to the person who invited you."
     } else {
-        Write-Host "No GPU platform works: MDAgent will run on the CPU (only good for short tests)."
+        Write-Host "No GPU platform works: Auto-MD will run on the CPU (only good for short tests)."
     }
 }
 
@@ -232,7 +232,7 @@ if (-not $llmOk -and $choice -ne "none") {
     Write-Host "Run this script again and choose one, or log in later as shown above."
 }
 if ($gpuOk -and ($llmOk -or $choice -eq "none")) {
-    Say "Done. Start MDAgent with:  conda activate $EnvName; mdagent start"
+    Say "Done. Start Auto-MD with:  conda activate $EnvName; mdagent start"
     exit 0
 }
 exit 1

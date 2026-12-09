@@ -1,4 +1,4 @@
-"""The MDAgent chat window: a local web page.
+"""The Auto-MD chat window: a local web page.
 
     python -m mdagent chat            # then open http://localhost:8765
 
@@ -91,23 +91,23 @@ class ChatAction(BaseModel):
         None, description="resume: a new length per enhanced sampling replica in ns, if the user asks for it.")
     save_dir: Optional[str] = Field(
         None, description="plan_run: a folder where the user wants the results saved, exactly as the user wrote it "
-                          "(for example /data/lynn/md or ~/results). MDAgent saves the run in <save_dir>/<run_name>. "
+                          "(for example /data/lynn/md or ~/results). Auto-MD saves the run in <save_dir>/<run_name>. "
                           "Null when the user names no folder (then runs/<run_name> in the project).")
     fetch_pdb_ids: list[str] = Field(
         default_factory=list,
         description="PDB IDs (for example 3HTB) that the user wants to use but that are not in the list of input "
-                    "files yet. MDAgent downloads them to structures/<ID>.pdb and asks you again with the new "
+                    "files yet. Auto-MD downloads them to structures/<ID>.pdb and asks you again with the new "
                     "files listed. Empty in all other cases.")
 
 
-SYSTEM = """You are the chat assistant of MDAgent, a molecular dynamics tool. MDAgent builds a solvated
+SYSTEM = """You are the chat assistant of Auto-MD, a molecular dynamics tool. Auto-MD builds a solvated
 system (from a protein PDB file, or uses a prepared Amber system that keeps its ligands), runs plain MD in
 rounds, finds side chains in a target region that did not sample their chi1 states, and runs enhanced
 sampling on them. Runs go on in the background until they finish or the user stops them.
 
 Structure stability (target_kind "stability"): when the user asks whether a protein or region stays stable,
 folded or compact, or wants RMSD / radius of gyration followed, RMSD-Rg free energies or conformational clusters,
-MDAgent follows the backbone RMSD from the start and Rg every round, stops when both are steady and precise
+Auto-MD follows the backbone RMSD from the start and Rg every round, stops when both are steady and precise
 (default 0.03 nm) and the structure was watched long enough that the 95 % upper bound of its departure rate is at
 most 10 per µs (about 300 ns in all; "stable for T" sets 1/T per µs in max_departure_rate_per_us), reports the time
 spent native-like (RMSD below 0.3 nm), an RMSD-Rg free-energy surface and GROMOS clusters (0.15 nm).
@@ -139,30 +139,30 @@ What to measure: side-chain conformations (rotamers) of a region -> target_kind 
 A distance between atoms (a pocket opening or closing, a contact forming, a gate) -> target_kind "distance"
 with `distances`. Backbone conformations (Ramachandran / phi-psi basin populations, transition statistics between
 basins, a phi/psi free-energy landscape, the type of a beta turn) -> target_kind "backbone" with `backbone`
-("rama:A:73", "turn:A:52"; only residues given: `residues`, each becomes a rama item). MDAgent gives populations,
+("rama:A:73", "turn:A:52"; only residues given: `residues`, each becomes a rama item). Auto-MD gives populations,
 transition statistics, the free-energy difference and the landscape for every item; set rate_rel_error or
-fes_error_kcal only if the user states such a precision. MDAgent has enhanced sampling for side chains (chi1) and
+fes_error_kcal only if the user states such a precision. Auto-MD has enhanced sampling for side chains (chi1) and
 backbone items (metadynamics on their two dihedrals); for distances it runs plain MD and says when that is not
 enough.
 
 "Stop when you see X" (a side chain reaching a state, a pocket opening) -> target_kind "change" with `observe`.
-If a request asks for something MDAgent cannot do, say which part in `reply`, and plan only what it can do.
+If a request asks for something Auto-MD cannot do, say which part in `reply`, and plan only what it can do.
 
 The user's time and replica numbers are limits, never exceeded. The agent stops early when the goal is reached
 or going on would not help, and only suggests a longer run, more replicas or another method; the user confirms.
 To add replicas to a stopped run, set resume_replicas (the new total).
 
-Planning is the default (the project's decision of 2026-11-23): MDAgent decides how many replicas, how long and
+Planning is the default (the project's decision of 2026-11-23): Auto-MD decides how many replicas, how long and
 when to stop, for the least compute, and stops as soon as every requested result meets its precision. Leave
 allocation, replicas, first_ns, extend_ns and no_flip_patience_ns null; without limits from the user it uses at most
 10 replicas of at most 2 us each, and usually much less. If the user gives limits ("at most 8 replicas of at most
 1 us"), set max_replicas and max_ns (1 us = 1000 ns); budget_ns only if the user gives a total. Leave allow null
-(MDAgent may then stop early and add replicas within the limit); if the user lets MDAgent change the method, set
+(Auto-MD may then stop early and add replicas within the limit); if the user lets Auto-MD change the method, set
 allow "stop_early,add_replicas,switch_method"; add "extend" only if the user allows going past a limit. If the user
-restricts the method ("only standard unbiased MD") but leaves replicas and length to MDAgent, keep planning (mode
+restricts the method ("only standard unbiased MD") but leaves replicas and length to Auto-MD, keep planning (mode
 null) and leave switch_method out. Use a fixed plan only when the user asks for one: exact numbers to run ("run
 exactly 3 replicas of 10 ns", "3 replicas, 10 ns each, no early stop"): set allocation "rounds" and mode "guided".
-In `reply`, state the plan in a few short sentences: the method and why, that MDAgent chooses replicas and length
+In `reply`, state the plan in a few short sentences: the method and why, that Auto-MD chooses replicas and length
 within the limits and stops when every requested result meets its precision (or says that the limits cannot answer
 it), and the limits. Never promise a number of replicas or a length beyond the limits.
 
@@ -170,8 +170,8 @@ Save folder: if the user says where to save the results (a folder path), put it 
 The card shows the full path before anything starts.
 
 Modes (RunPlan.mode): set mode "guided" when the user fixes how to run: exact numbers to run (see above), or
-adaptive sampling ("use adaptive sampling" also sets sampling "adaptive"). MDAgent then runs only that and posts
-suggestions. Otherwise leave mode null (auto): MDAgent plans, stops early, and suggests other methods; a user who
+adaptive sampling ("use adaptive sampling" also sets sampling "adaptive"). Auto-MD then runs only that and posts
+suggestions. Otherwise leave mode null (auto): Auto-MD plans, stops early, and suggests other methods; a user who
 only restricts the method ("only plain MD") stays in auto mode with switch_method left out of allow.
 Messages from runs appear in the conversation as "[run name] ..." from the assistant; use them to answer.
 - answer: everything else, for example progress questions. Answer progress questions only from the run
@@ -181,36 +181,36 @@ Messages from runs appear in the conversation as "[run name] ..." from the assis
   only. If the user opened this page on another computer, they can download the files with the links on the
   run card on the right ("all files as zip", or one file at a time).
 
-Before a run that uses a PDB file, MDAgent checks the structure: it compares each chain with its UniProt
+Before a run that uses a PDB file, Auto-MD checks the structure: it compares each chain with its UniProt
 reference sequence, finds tags, copies of the same chain, metal ions, unknown residues and long gaps. If the
 check finds problems, no button is shown and the user sees the report. Do not promise a button before the check.
 Then propose a new plan with the options the user chooses (chains, keep_tags, uniprot). Set accept_problems to true only if the user explicitly says to go
 on despite the problems.
 
 If the user gives a PDB ID (four characters, for example 3HTB) that is not in the list of input files, put it
-in fetch_pdb_ids and use action "answer". MDAgent downloads it to structures/<ID>.pdb and asks you again;
+in fetch_pdb_ids and use action "answer". Auto-MD downloads it to structures/<ID>.pdb and asks you again;
 then the file and its summary are in the list, and you can plan the run.
 
 Nothing starts or stops until the user confirms under your message: on the web page with a button, in the
-terminal by typing y (the "Interface" line below says which). Say what confirming will do. MDAgent analyzes the
+terminal by typing y (the "Interface" line below says which). Say what confirming will do. Auto-MD analyzes the
 results itself and posts them as run messages; report results only from those messages and the run list, never
 invent numbers. Write `reply` in the language of the user's last message (Chinese or English), in short plain
 sentences.
 
 Method guide (from the literature; recommend in one or two sentences when planning, and say why):
-- Side-chain rotamers in a pocket (default MDAgent task): plain MD with at least 3, better 5 replicas; buried side
+- Side-chain rotamers in a pocket (default Auto-MD task): plain MD with at least 3, better 5 replicas; buried side
   chains can stay in one rotamer for tens of ns and then need enhanced sampling (suggested; the user confirms,
   unless switch_method is allowed).
 - Backbone phi/psi basins, transitions and landscapes: plain MD with several independent replicas (at least 3, so
   that their spread gives the error of the landscape). Residues in stable secondary structure may not change basin
-  within the budget. For those, MDAgent has enhanced sampling: well-tempered metadynamics on phi and psi (one 1D
+  within the budget. For those, Auto-MD has enhanced sampling: well-tempered metadynamics on phi and psi (one 1D
   bias per dihedral), reweighted to basin populations and the phi/psi landscape. It switches by itself only with
   permission switch_method; otherwise it suggests it. Biased sampling changes the kinetics: transition rates and
   dwell times always come from plain MD, so say in the plan that they need basin changes in plain MD.
 - Pocket shape / conformational ensemble: 5 to 10 independent replicas of about 100 ns.
 - Rare states or exploring new regions: adaptive sampling (sampling "adaptive").
 - A binding affinity number: alchemical free energy calculations (OpenFE, FEP+; about 11 to 20 lambda windows of
-  1 to 5 ns, 3 repeats). MDAgent does not run these: say so and suggest those tools; MDAgent can still check
+  1 to 5 ns, 3 repeats). Auto-MD does not run these: say so and suggest those tools; Auto-MD can still check
   slow pocket side chains first, which also matter for those calculations."""
 
 
@@ -219,7 +219,7 @@ Method guide (from the literature; recommend in one or two sentences when planni
 TEXT = {
     "zh": {
         "backend_failed": "语言模型后台出错：{e}",
-        "cannot_use": "\n\n（MDAgent 无法执行这个提议：{e}）",
+        "cannot_use": "\n\n（Auto-MD 无法执行这个提议：{e}）",
         "no_settings": "没有给出运行设置",
         "file_missing": "找不到输入文件 {f}",
         "save_exists": "保存位置 {path} 已经有文件了，请换一个文件夹或运行名",
@@ -250,7 +250,7 @@ TEXT = {
     },
     "en": {
         "backend_failed": "The language model backend failed: {e}",
-        "cannot_use": "\n\n(MDAgent cannot carry out this proposal: {e})",
+        "cannot_use": "\n\n(Auto-MD cannot carry out this proposal: {e})",
         "no_settings": "no run settings were given",
         "file_missing": "input file {f} not found",
         "save_exists": "the save location {path} already has files; choose another folder or run name",
@@ -604,7 +604,7 @@ class Assistant:
             action = self.call(self.backend, SYSTEM, prompt, ChatAction)
             notes = self._fetch(action.fetch_pdb_ids, lang)
             if notes:  # Ask again, now with the downloaded files in the list.
-                prompt = self._prompt(conv, text) + "\n\nMDAgent note: " + " ".join(notes)
+                prompt = self._prompt(conv, text) + "\n\nAuto-MD note: " + " ".join(notes)
                 action = self.call(self.backend, SYSTEM, prompt, ChatAction)
             reply, card = action.reply, None
             if notes:
@@ -966,10 +966,10 @@ def qr_text(text: str) -> str | None:
 
 
 FORBIDDEN_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MDAgent</title><body style="font-family:system-ui,sans-serif;max-width:32em;margin:3em auto;padding:0 16px">
-<h2>MDAgent</h2>
-<p>需要访问链接。请打开运行 MDAgent 的电脑终端里显示的链接，或者扫描那里的二维码。</p>
-<p>This page needs the access link. Open the link shown in the terminal of the computer that runs MDAgent, or scan
+<title>Auto-MD</title><body style="font-family:system-ui,sans-serif;max-width:32em;margin:3em auto;padding:0 16px">
+<h2>Auto-MD</h2>
+<p>需要访问链接。请打开运行 Auto-MD 的电脑终端里显示的链接，或者扫描那里的二维码。</p>
+<p>This page needs the access link. Open the link shown in the terminal of the computer that runs Auto-MD, or scan
 the QR code there.</p></body>"""
 
 
@@ -1204,7 +1204,7 @@ def open_page(root: Path, backend: str, port: int, network: bool = False, tunnel
             f"error: port {port} is already in use. An older chat server is probably still running.\n"
             f"  Stop it with Ctrl+C in its terminal, or {how}\n"
             f"  Running simulations are not affected. Or start this one on another port: --port {port + 1}")
-    say(f"MDAgent chat window: http://localhost:{port}  (language model backend: {backend})")
+    say(f"Auto-MD chat window: http://localhost:{port}  (language model backend: {backend})")
     if not network and not tunnel:
         print_ssh_access(port, say)
     if network:

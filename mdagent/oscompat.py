@@ -1,7 +1,7 @@
 """The few things that differ between Linux/macOS and native Windows (step 4 of the multi-platform plan).
 
-Everything else in MDAgent is plain Python and runs the same everywhere. Each function here has a POSIX branch
-(the behaviour MDAgent always had) and a Windows branch:
+Everything else in Auto-MD is plain Python and runs the same everywhere. Each function here has a POSIX branch
+(the behaviour Auto-MD always had) and a Windows branch:
 
 - pid_alive: os.kill(pid, 0) only checks on POSIX; on Windows os.kill with any other signal than the console
   events ends the process, so Windows asks the process handle for its exit code instead.

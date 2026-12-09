@@ -10,7 +10,7 @@ from mdagent.experiment_a import (FAMILIES, Design, Targets, family_pool, family
                                   sensitivity, sensitivity_markdown)
 from mdagent.uncertainty import (Precision, equilibration_start, statistical_inefficiency, t_factor)
 
-SMALL = Design(families=(1, 4), sequential=(4,), max_ns=40.0, budget_ns=320.0, scan_ns=10.0)
+SMALL = Design(doubling=(), families=(1, 4), sequential=(4,), max_ns=40.0, budget_ns=320.0, scan_ns=10.0)
 
 
 # --- Student's t ---------------------------------------------------------------------------------
@@ -164,7 +164,7 @@ def test_fresh_pools_make_every_trial_independent_and_use_the_truth():
 
 def test_disjoint_groups_share_no_replica():
     pool = model_pool([([0.7, 0.3], 8.0)], n_replicas=20, ns=40.0, seed=0)
-    d = Design(families=(1, 4), sequential=(4,), max_ns=40.0, budget_ns=320.0, scan_ns=10.0, max_replicas=4)
+    d = Design(families=(1, 4), sequential=(4,), doubling=(), max_ns=40.0, budget_ns=320.0, scan_ns=10.0, max_replicas=4)
     out = run(pool, d, Targets(), trials=10, holdout=4, seed=0, disjoint=True)
     assert out["independence"]["mode"] == "disjoint_groups" and out["trials"] == 4 == out["independence"]["units"]
 
@@ -270,7 +270,7 @@ def test_a_change_inside_the_cut_part_does_not_count_as_watched_time():
 
 
 def test_without_baselines_condition_two_is_not_a_failure():
-    d = Design(sequential=(), families=(), pilot_fixed=False, max_ns=40.0, budget_ns=320.0)
+    d = Design(sequential=(), doubling=(), families=(), pilot_fixed=False, max_ns=40.0, budget_ns=320.0)
     out = run(None, d, Targets(), trials=2, seed=0, pool_factory=lambda sd: family_pool("equilibrium", sd, 8, 40.0))
     assert out["verdict"]["better_than_sequential_ci"] is None
     assert not any("Sequential-CI" in f for f in out["verdict"]["failed"])

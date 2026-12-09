@@ -3,7 +3,7 @@ name: Test feedback
 about: Nothing failed, but you have impressions or suggestions
 ---
 
-**MDAgent version** (first line of the log):
+**Auto-MD version** (first line of the log):
 
 **System and question** (e.g. PDB ID, what you wanted to know):
 
