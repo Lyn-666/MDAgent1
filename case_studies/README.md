@@ -1,86 +1,60 @@
 # Case studies
 
-This folder tracks real-MD test cases for Auto-MD. **One case is one folder.** A finished case keeps its reports and numbers in its own `results/` folder. Nothing here has been run yet.
-
-Each case gives one sentence to type in the chat (`mdagent start`). Then check two kinds of results:
-
-- **Behaviour checks.** The program can guarantee these. A failed check is a bug.
-- **Outcome checks.** These depend on the system. The case lists the acceptable outcomes. Any listed outcome is a pass. Write down which one you got.
-
-## Folder layout
+Real-MD tests of Auto-MD. **One folder per protein.** Inside it, one Markdown file per test (the prompt, the settings, what was checked, the result, the problems found) and a `results/` folder with the run files, trajectories included.
 
 ```
 case_studies/
-  README.md                     this file: status of all cases
-  _template/README.md           copy this to start a new case
-  case1-sidechains-3htb/
-    README.md                   the case: sentence, checks, log, result summary
-    results/<run-name>/         added after a run (see "Save a finished run")
-  case2-peptide-helicity/
-  case3-stability-1yrf/
-  case4-hard-small-budget/
-  case5-refusal-binding-free-energy/
+  README.md                          this file: all tests and their status
+  <protein-name>-<PDB ID>/
+    <test-name>.md                   one record per test
+    results/<run-name>/              the copied run folder (reports, run.json, analysis, trajectories)
 ```
 
-## Status
+## All tests
 
-Run the cases in this order: 5, 4, 2, 3, 1. The cheap ones come first. Run one at a time: one GPU runs the replicas of a round in turn, and two runs at once slow each other and spoil the GPU-hour numbers. Total: about 2 to 7 GPU days at 300 to 1000 ns per day.
+| Protein | Test | Status | Date | Run name | Record |
+|---|---|---|---|---|---|
+| Ubiquitin (1UBQ) | Step 5 validation, 10 scenarios | done | 2026-11-19 to 11-20 | `val_1UBQ_*` | [step5-validation.md](ubiquitin-1UBQ/step5-validation.md) |
+| T4 lysozyme L99A (181L) | Full run: plain MD, then enhanced sampling of Val111 | done (machine froze in enhanced sampling) | stopped 2026-11-16 | probably `181L` | [full-run-val111.md](T4-lysozyme-L99A-181L/full-run-val111.md) |
+| T4 lysozyme L99A (181L) | Backbone φ/ψ of A:110–112, stop by budget | done | 2026-11-23 | not recorded | [backbone-110-112.md](T4-lysozyme-L99A-181L/backbone-110-112.md) |
+| Villin headpiece HP35 (1YRF) | Phe core distances | done, bug fixed | 2026-11-24 | `hp35-core` | [core-distances.md](villin-headpiece-HP35-1YRF/core-distances.md) |
+| Villin headpiece HP35 (1YRF) | Structural stability | done (2 runs); repeat planned | 2026-11-25 | `1yrf-stability` | [stability.md](villin-headpiece-HP35-1YRF/stability.md) |
+| T4 lysozyme (3HTB) | Binding free energy: refusal | planned | | | [binding-free-energy-refusal.md](T4-lysozyme-3HTB/binding-free-energy-refusal.md) |
+| Ubiquitin (1UBQ) | D52/G53 β-turn, 2 × 5 ns | planned | | | [hard-turn-small-budget.md](ubiquitin-1UBQ/hard-turn-small-budget.md) |
+| Peptide Ac-AAKAAAAKAA-NH2 | Helix content per residue | planned | | | [helicity.md](peptide-Ac-AAKAAAAKAA-NH2/helicity.md) |
+| T4 lysozyme (3HTB) | χ1 populations near JZ4 | planned | | | [sidechains-jz4.md](T4-lysozyme-3HTB/sidechains-jz4.md) |
 
-| Case | Order | Largest cost | Status | Run name | GPU hours | Aggregate ns | Stop reason | Pass / fail |
-|---|---|---|---|---|---|---|---|---|
-| [5 Refusal](case5-refusal-binding-free-energy/README.md) | 1 | none | not run | | | | | |
-| [4 Hard case](case4-hard-small-budget/README.md) | 2 | 10 ns | not run | | | | | |
-| [2 Peptide](case2-peptide-helicity/README.md) | 3 | 600 ns | not run | | | | | |
-| [3 Stability](case3-stability-1yrf/README.md) | 4 | about 600 ns | not run | | | | | |
-| [1 Side chains](case1-sidechains-3htb/README.md) | 5 | 1000 ns | not run | | | | | |
+The planned tests are listed in the order to run them: cheap first. Run one at a time: one GPU runs the replicas of a round in turn, and two runs at once slow each other and spoil the GPU-hour numbers.
 
-## Machine and version
+The records of the finished tests come from the project's validation notes. Prompts that were not written down are marked as such. No `results/` folder holds files yet: the run folders are still on the computers that ran them.
 
-| Item | Value |
-|---|---|
-| Computer name | |
-| GPU and driver | |
-| Auto-MD version and commit (`git log -1 --oneline`) | |
-| Start date | |
+## Copy a run into its folder
 
-## Save a finished run
-
-After a run ends, copy its reports and numbers into the case folder. Do not copy trajectories: they are large and stay on the computer that ran the simulation.
+On the computer that ran the simulation, from the project folder:
 
 ```bash
-CASE=case3-stability-1yrf; RUN=<run-name>
-mkdir -p case_studies/$CASE/results/$RUN
-cp runs/$RUN/report.en.md runs/$RUN/report.zh.md runs/$RUN/run.json runs/$RUN/messages.jsonl case_studies/$CASE/results/$RUN/
+bash scripts/collect_case.sh runs/<run-name> case_studies/<protein-folder>
 ```
 
-`run.json` holds the computer name and folder paths. Remove them if you do not want them in the repository.
+This copies the whole run folder, trajectories included, and its log, to `case_studies/<protein-folder>/results/<run-name>/`. Check the free disk space first: the script prints the size of the run and the free space.
 
-Then fill in the case's `README.md`: the log table and the result summary. Copy the key numbers into the status table above:
+Git does not commit trajectories and checkpoints (`.dcd`, `.xtc`, `.nc`, `.chk`): GitHub refuses files above 100 MB. They stay in the folder on that computer. The reports, `run.json`, messages and analysis files can be committed. `run.json` holds the computer name and folder paths; remove them if you do not want them in the repository. The test machine can only pull, not push, so copy the small files to a computer that can push.
 
-- the stop reason, and the reason text the report gives;
-- the number of replicas and the length of each at the end;
-- compute ns, aggregate ns and wall-clock (the report's cost section);
-- the item that held the run back, if the report names one;
-- whether the plan card matched the sentence you typed.
+## Write a record
 
-The test machine can only pull, not push. Copy the files to a computer that can push, or hand them to the maintainer.
+For a new test, add `<test-name>.md` to the protein's folder (create the folder if the protein is new) and a row to the table above. Write the prompt and the checks before the run, and do not change them after you have seen the result. Each record has:
 
-Use `"development test"` only to check that the workflow runs. It replaces your limits with 2 replicas and 0.3 ns at most, so it cannot test early stopping, 300 ns stability or the 5 ns case.
+- **Status** and date, and the machine.
+- **Prompt:** the exact chat sentence, or the command.
+- **Behaviour checks:** what the program can guarantee. A failed check is a bug.
+- **Outcome checks:** the acceptable results, which depend on the system. Any listed one is a pass.
+- **Result:** stop reason, replicas and length at the end, compute ns, aggregate ns, wall-clock, and the verdict.
+- **Problems found**, and what was changed.
 
-## Add a new case
+Use `"development test"` only to check that the workflow runs. It replaces your limits with 2 replicas and 0.3 ns at most.
 
-1. Copy `_template/` to a new folder named `caseN-short-name`.
-2. Fill in the sentence, the behaviour checks and the outcome checks before the run. Do not change them after you have seen the result.
-3. Add a row to the status table above.
-
-## Cases still missing
+## Tests still missing
 
 - A structure check that stops the run, and the answer "continue even if the structure check finds problems".
 - During a run: ask "How far is run1?", stop it, and continue it with a longer limit.
 - A method switch that you allow: for example 181L, the Val111 side chain, "you may switch to enhanced sampling yourself".
-
-## Problems found
-
-| Case | What happened | What you expected | Issue link |
-|---|---|---|---|
-| | | | |
