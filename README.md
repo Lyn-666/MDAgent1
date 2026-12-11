@@ -61,7 +61,7 @@ python -m openmm.testInstallation
 
 It must report `Successfully computed forces` for CUDA (HIP on AMD, OpenCL on Mac).
 
-### Step 4. Start and ask
+### Step 4. Start
 
 ```bash
 conda activate mdagent
@@ -74,7 +74,9 @@ Choose language, Claude or ChatGPT, and terminal or web page (`http://localhost:
 - **Phone, same network:** `mdagent start --network`, scan the QR code. Not encrypted; use only in a trusted network.
 - **From anywhere:** `mdagent start --tunnel` (free Cloudflare tunnel, HTTPS, new address each start). Do not share the link.
 
-Then type your question in one sentence, for example:
+### Step 5. Ask in one sentence
+
+Type your question in the chat, for example:
 
 - *Download 3HTB and give the rotamer populations of residues within 5 Å of ligand JZ4.*
 - *Use /data/me/protein.pdb, backbone conformations of A:45–A:48, at most 3 replicas of 100 ns each.*
