@@ -1,43 +1,20 @@
-# Auto-MD: Molecular Dynamics from a Single Sentence
+# Auto-MD
 
-Say in one sentence what you want to know about a protein or peptide. Auto-MD downloads and checks the structure, builds the system, runs MD, analyzes it while it runs, and stops when the answer is precise enough or your budget is used. It never runs anything before you confirm the plan.
+Say in one sentence what you want to know about a protein or peptide. Auto-MD builds the system, runs MD, and stops as soon as the answer is precise enough or your budget is used. Nothing runs before you confirm.
 
-## What it can answer
-
-| Question | Output |
-|---|---|
-| Side-chain conformations | χ1 populations (g+, t, g−) with errors |
-| An interatomic distance | near/far populations (salt bridges, pocket opening) |
-| Backbone conformations | Ramachandran basin populations, transition rates, φ/ψ free-energy maps |
-| Does a given change happen? | first time and replica it was seen; can stop when seen |
-| Is the structure stable? | RMSD, Rg, departure rate, RMSD–Rg map, clustering |
-| Helix/strand content | DSSP populations per residue |
-
-Methods: plain MD (default), metadynamics with reweighting, adaptive sampling. Auto-MD switches method only with your permission. Peptides can be given as a sequence (`Ac-AAKAAAAKAA-NH2`, 20 standard amino acids). Not supported: binding free energies; ligands need a prepared Amber system (`.prmtop` + `.inpcrd`).
+It answers: side-chain rotamers, distances, backbone basins and rates, whether a given change happens, structural stability, and helix content. Not supported: binding free energies.
 
 ## Install
 
-You need conda (e.g. Miniforge) and a Claude (Pro/Max/Team/Enterprise) or ChatGPT (Plus/Pro/Team/Enterprise) account. No API key. The script installs Claude Code or Codex and helps you log in.
+Needs conda and a Claude or ChatGPT account (no API key). The script picks the right CUDA/OpenMM for your GPU driver.
 
 ```bash
 git clone https://github.com/Lyn-666/MDAgent1.git
 cd MDAgent1
 bash scripts/install.sh
-conda activate mdagent
-python -m openmm.testInstallation
 ```
 
-On Windows use `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`. `bash scripts/install.sh --check` only shows what it would install; running it again repairs the environment. The test must report `Successfully computed forces` for CUDA (HIP on AMD, OpenCL on Mac).
-
-| Your computer | Installed |
-|---|---|
-| NVIDIA, driver ≥ 575 (CUDA ≥ 12.9) | CUDA 12.9 + OpenMM 8.6.1 |
-| NVIDIA, driver 560–574 | CUDA 12.6/12.8 + OpenMM 8.4.0 |
-| NVIDIA, driver 520–559 | CUDA 11.8 + OpenMM 8.2.0 |
-| Linux + AMD, ROCm 6/7, glibc ≥ 2.34 | OpenMM 8.6.1 (HIP) |
-| macOS | OpenMM 8.6.1 (OpenCL) |
-
-Older NVIDIA drivers must be updated. Linux + NVIDIA is the tested target; AMD, macOS and native Windows are not yet tested on real hardware.
+Windows: `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`
 
 ## Use
 
@@ -46,34 +23,12 @@ conda activate mdagent
 mdagent start
 ```
 
-Choose language, Claude or ChatGPT, and terminal or web page (`http://localhost:8765`). The page and the terminal show the same conversations.
+Then type, for example:
 
-- **Over SSH:** Auto-MD suggests "same network" and prints a link that works on your laptop, or the port-forwarding command.
-- **Phone, same network:** `mdagent start --network`, scan the QR code. Not encrypted; use only in a trusted network.
-- **From anywhere:** `mdagent start --tunnel` (free Cloudflare tunnel, HTTPS, new address each start). Do not share the link.
+- *Download 1YRF and check whether it stays stable.*
+- *Rotamer populations of residues within 5 Å of JZ4 in 3HTB, at most 3 replicas of 100 ns.*
+- *Simulate Ac-AAKAAAAKAA-NH2 and give the helix content per residue.*
 
-Example requests:
+Defaults: 300 K, CHARMM36m, 0.15 M NaCl, at most 10 replicas × 2 µs. Results and a report are in `runs/<name>/`. Use `--network` or `--tunnel` to open the chat on your phone.
 
-- *Download 3HTB and give the rotamer populations of residues within 5 Å of ligand JZ4.*
-- *Use /data/me/protein.pdb, backbone conformations of A:45–A:48, at most 3 replicas of 100 ns each.*
-- *Download 1YRF and check whether it stays stable over 1 µs.*
-- *Simulate Ac-AAKAAAAKAA-NH2 and give the helix content of each residue.*
-- *Run exactly 3 replicas of 100 ns at 310 K.*
-
-Runs continue in the background when you close the chat. Ask later: "status of run1", "add two replicas to run1", "stop run1". Add "development test" for a short end-to-end check.
-
-## Defaults
-
-3 starting replicas, at most 10 replicas × 2 µs; 300 K, CHARMM36m, 0.15 M NaCl, pH 7, 1.0 nm cubic box. Change any of them in your sentence. If you set limits yourself, Auto-MD runs up to them unless it is precise earlier. With several GPUs, replicas run in parallel (`--gpus 0,2` to choose).
-
-## When it stops
-
-Target reached, precision reached, budget used up, plain MD stalled, or you stop it. If the data cannot answer the question, the report says **insufficient evidence**, explains why, and names how much more simulation would be needed.
-
-## Results
-
-Each run is in `runs/<name>/`: `report.en.md`, `report.zh.md`, `protein.pdb`, trajectories (`replica_*.dcd`) and analysis files. The report gives each result with its error, the decisions taken, why it stopped, and the compute used. Files are only on the computer that ran the simulation; the web page has download links.
-
-## More
-
-[TESTING.md](TESTING.md) (beta testing) · [docs/developer.md](docs/developer.md) (options, algorithms, validation) · MIT License
+[TESTING.md](TESTING.md) · [docs/developer.md](docs/developer.md) · MIT License
