@@ -23,21 +23,12 @@ Say in one sentence what you want to know about a protein or peptide. Auto-MD do
 
 ### Step 1. Install Claude Code or Codex, and log in
 
-Auto-MD talks to you through Claude Code (needs a Claude Pro, Max, Team or Enterprise plan) or Codex (needs a ChatGPT Plus, Pro, Team or Enterprise plan). No API key is needed. Install one of them:
+Install one of them by following its official guide, then log in with your own account (no API key needed):
 
-```bash
-curl -fsSL https://claude.ai/install.sh | bash
-claude auth login
-```
+- **Claude Code** (Claude Pro, Max, Team or Enterprise plan): https://code.claude.com/docs/en/setup
+- **Codex** (ChatGPT Plus, Pro, Team or Enterprise plan): https://github.com/openai/codex
 
-or
-
-```bash
-npm install -g @openai/codex
-codex login --device-auth
-```
-
-The login shows a link: open it in a browser on any computer or phone, sign in, and paste the code back if asked. Check with `claude auth status` or `codex login status`. If you cannot install it here (for example, no Node.js for Codex), skip this step: the script in step 2 asks which one you use and installs it into the Auto-MD environment.
+If you skip this step, the script in step 2 asks which one you use and installs it for you.
 
 ### Step 2. Install Auto-MD
 
