@@ -150,6 +150,23 @@ Use a system you know. If you have none, start with one of these. A good first s
 
 If the structure check stops on any of them, answer in one sentence or report it as in step 6. That is useful feedback too.
 
+#### Test case: NTL9 (PDB 2HBA, from the DE Shaw fast-folding set)
+
+NTL9 is the N-terminal domain of ribosomal protein L9: a small α/β protein, one chain, no ligand. The DE Shaw group used it in their long folding simulations, so it is a well-known system. **We have not run it yet.** The file may hold more residues than the 39 used in that study, and it may carry the K12M mutation, so the structure check can report a difference. Read what it says. Say "continue even if the structure check finds problems" only if you agree with the difference.
+
+Run the two sentences below as two separate runs. Both start from the folded structure and need about 7 to 12 hours on a recent GPU (an estimate from HP35, not measured).
+
+1. **Stability:** "Download 2HBA and check whether the protein stays structurally stable. At most 3 replicas of 100 ns."
+2. **Secondary structure:** "Download 2HBA and tell me the helix, strand and coil content of each residue. At most 3 replicas of 100 ns."
+
+What a sensible result looks like:
+
+- At 300 K a folded protein should stay near its start structure. The report should say "stable for the time watched" and give an upper bound for the rate of leaving the start structure (about 10 per µs for 300 ns in total). It should not say "stable forever".
+- The RMSD should rise in the first nanoseconds and then stay flat. A floppy chain end can raise it. The clusters and the RMSD–Rg surface show whether one structure dominates.
+- In the secondary-structure run, the helix and strand residues of the start structure should keep their state. Loop residues and residues near the chain ends can change often.
+
+Please report: (1) did the structure check stop, and with which message; (2) did the card match your sentence; (3) the stop reason and the compute used; (4) one thing in the report that you did not understand or do not believe.
+
 Tips:
 
 - **For the first test, add "at most 3 replicas of 100 ns".** That is at most 300 ns, which is less than a day on a recent GPU. Without it, the default limit is 10 replicas × 2 µs, and slow questions can run for a long time.
