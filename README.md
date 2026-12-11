@@ -200,7 +200,8 @@ Simulation parameters and scientific requirements can be specified directly in n
 | Ionic concentration | 0.15 M NaCl |
 | Force field | CHARMM36m |
 | System preparation pH | 7.0 |
-| Sampling precision | Configurable |
+| Sampling precision | Configurable (`rough`, `standard`, `careful`, or your own numbers) |
+| Numeric precision | Single (32-bit) on GPUs; `mixed` and `double` on request |
 | Method switching | Subject to user authorization |
 | Output directory | Configurable |
 
@@ -227,6 +228,31 @@ Alternatively:
 > Automatically select an appropriate sampling strategy to achieve the requested precision within my computational budget.
 
 When required information is missing or ambiguous, Auto-MD requests clarification rather than silently making assumptions.
+
+### Matching Precision and Cost to Your Question
+
+A quick look needs less sampling than a result for a paper. Say how precise you need the answer to be:
+
+> Give me a rough idea of the pocket side-chain populations. (a quick look)
+
+> Measure the helicity of this peptide as precisely as you can. (a careful answer)
+
+Auto-MD sets all its precision targets with one word, the *precision level*. Any number you give yourself (for example "within 3 %") wins over the level.
+
+| Level | State populations within | RMSD / Rg means within | Sampling needed |
+|---|---|---|---|
+| `rough` | 0.10 | 0.06 nm | about 1/4 of the standard |
+| `standard` (default) | 0.05 | 0.03 nm | standard |
+| `careful` | 0.03 | 0.018 nm | about 2.8 times the standard |
+
+The sampling column is a rule of thumb: a standard error falls with the square root of the simulated time, so a target twice as wide needs about a quarter of the time. How long a run takes still depends on the system. On the command line the option is `--precision-level`.
+
+The plan card also shows two short notes before you confirm a run:
+
+- **Force field.** The default stays CHARMM36m. For peptides, flexible or disordered chains, and helix or strand questions, the note says that Amber ff14SB with TIP3P water makes such chains too compact and underestimates helicity, and that CHARMM36m or Amber ff19SB with OPC (`--forcefield amber19`) is the better-tested choice. The helix and strand content of a peptide depends strongly on the force field, so the note suggests a second run with the other one. Auto-MD does not change the force field by itself: you decide.
+- **Resolution.** Auto-MD runs all-atom MD with explicit water, and the note says why that fits your question. Side-chain rotamers, backbone φ/ψ angles, secondary structure and a "does it stay folded" question all need atoms. Coarse-grained models such as Martini 3 fit other questions (protein–protein assembly, membranes and lipids, very large systems, motions that take many microseconds). For those, use a Martini 3 workflow; Auto-MD does not run coarse-grained simulations yet.
+
+**Numeric precision.** The GPU calculation runs in single precision (32-bit) by default. This is the fastest mode in OpenMM, so lowering the precision does not speed it up. `--numeric-precision mixed` or `double` is slower and does not change the physics; use it to check that a result does not depend on the precision. OpenMM has no 16-bit mode, and 16-bit numbers are too coarse for MD forces and energies.
 
 ## When Does Auto-MD Stop?
 

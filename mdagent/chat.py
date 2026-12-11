@@ -124,6 +124,13 @@ protein. The user may change each of them (temperature_k, ion_conc, cation, forc
 padding_nm). When the request asks for a default value, say in `reply` that it is met; never say a default
 cannot be set. Set a field only when the user asks for a value other than the default.
 
+Precision: the user may say in words how precise the answer must be. "A quick look", "roughly", "screening" ->
+precision_level "rough" (targets twice as wide, about 1/4 of the sampling); "for a paper", "as precise as possible"
+-> "careful" (0.6 times as wide, about 2.8 times the sampling). A number ("within 3 %") goes in `precision` or the
+field of that quantity, and wins over the level. Say in `reply` what the level costs. numeric_precision (single =
+32-bit, the default and fastest; mixed; double = 64-bit, much slower) only if the user names it; 16-bit (float16)
+does not exist in OpenMM and is too coarse for MD: say so, set nothing.
+
 Choose one action for the user's last message:
 - plan_run: the user wants a new run. Pick the input file only from the list of input files. Fill in only
   the settings the user asked for and leave the others null (defaults). If the user says "development test"
@@ -211,7 +218,18 @@ Method guide (from the literature; recommend in one or two sentences when planni
 - Rare states or exploring new regions: adaptive sampling (sampling "adaptive").
 - A binding affinity number: alchemical free energy calculations (OpenFE, FEP+; about 11 to 20 lambda windows of
   1 to 5 ns, 3 repeats). Auto-MD does not run these: say so and suggest those tools; Auto-MD can still check
-  slow pocket side chains first, which also matter for those calculations."""
+  slow pocket side chains first, which also matter for those calculations.
+- Force field (the user decides; default charmm36m; Auto-MD adds its own force-field note to the proposal, so do not
+  repeat it there): folded proteins: charmm36m, amber14 (ff14SB + TIP3P) and amber19 (ff19SB + OPC) all fit. Peptides,
+  disordered or very flexible chains, helix and strand questions: charmm36m or amber19; amber14 makes them too
+  compact and underestimates helicity, and the helix and strand content of a peptide depends strongly on the force
+  field, so suggest a second run with the other one. A prepared Amber system keeps its own force field. When the user
+  asks which force field to use, recommend one in one or two sentences with the reason. Set `forcefield` only when the
+  user agrees or asks for one.
+- All-atom or coarse-grained: Auto-MD runs all-atom MD with explicit water. Everything it measures (chi1, phi/psi,
+  DSSP, distances between named atoms, RMSD and Rg stability) needs atoms. Coarse-grained models (Martini 3) suit
+  protein-protein assembly, membranes and lipids, very large systems and motions of many microseconds. If the
+  question is of that kind, say so and suggest Martini 3 tools; do not plan a run for it."""
 
 
 # ---------------------------------------------------------------- messages in two languages
@@ -702,7 +720,11 @@ class Assistant:
 
                 _check_events(parse_events(a.plan.observe), self.root / a.pdb)
             check_text = None
+            n_residues = None
             if a.plan.sequence:
+                from .peptide import parse_sequence as _parse
+
+                n_residues = len(_parse(a.plan.sequence).residues)
                 check_text = ("Built from the sequence " + a.plan.sequence + ": no structure file and no reference-"
                               "sequence check needed.")
             if a.pdb and not a.prmtop:
@@ -712,6 +734,7 @@ class Assistant:
                 check = check_structure(self.root / a.pdb, chains=chains, keep_tags=bool(a.plan.keep_tags),
                                         uniprot=a.plan.uniprot, root=self.root)
                 check_text = check.report()
+                n_residues = check.n_residues
                 if not check.clean and not a.plan.accept_problems:
                     raise CheckProblems(check_text)
                 if a.plan.termini and a.plan.termini != "auto":   # as the command line says it (cli._structure_check)
@@ -720,9 +743,16 @@ class Assistant:
                                       "capped": " Both ends get neutral ACE/NME caps."}.get(a.plan.termini, ""))
             changed = [f"{n} = {getattr(a.plan, n)}" for n, _ in FLAGS + SWITCHES
                        if getattr(a.plan, n) not in (None, False)]
+            from .advice import plan_notes
+
+            notes = [n.text(lang) for n in plan_notes(
+                forcefield=a.plan.forcefield, target_kind=a.plan.target_kind, sequence=a.plan.sequence,
+                n_residues=n_residues, prepared=bool(a.prmtop), precision_level=a.plan.precision_level,
+                numeric_precision=a.plan.numeric_precision)]
             save_to = self._save_folder(a.save_dir, name, lang)
             return {"id": uuid.uuid4().hex, "kind": "start", "name": name, "argv": argv,
                     "text": t(lang, "card_start", name=name), "changed": changed, "check": check_text,
+                    "notes": notes,
                     "save_to": str(save_to), "save_text": t(lang, "save_where", path=save_to),
                     "command": "python -m mdagent " + " ".join(shlex.quote(x) for x in argv)}
         if a.action in ("stop", "resume"):

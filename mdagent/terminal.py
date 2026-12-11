@@ -113,6 +113,8 @@ def show_card(card: dict, lang: str, out: Callable[[str], None]) -> None:
         out(card["save_text"])
     if "changed" in card:
         out(T["changed"] + (", ".join(card["changed"]) if card["changed"] else T["none"]))
+    for note in card.get("notes") or []:
+        out("  - " + note)
     if card.get("check"):
         out(T["check"])
         out("  " + card["check"].replace("\n", "\n  "))

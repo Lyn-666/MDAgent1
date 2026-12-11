@@ -441,6 +441,12 @@ def write(run_dir: Path) -> list[Path]:
                    f"每条 {_ns(sum(state.get('rounds_ns', [])))} ns。",
                    f"- {md.get('temperature_k', 300):g} K; plain MD with {state.get('n_replicas', '?')} replicas of "
                    f"{_ns(sum(state.get('rounds_ns', [])))} ns each."))
+        if md.get("numeric_precision"):
+            L.append(T(f"- 数值精度：{md['numeric_precision']}（GPU 平台）。",
+                       f"- Numeric precision: {md['numeric_precision']} (GPU platforms)."))
+        for n in (state.get("notes") or {}).get("advice", []):
+            if n.get("topic") in ("forcefield", "resolution", "precision"):
+                L.append("- " + T(n["zh"], n["en"]))
         es = state.get("enhanced") or {}
         if (run_dir / "enhanced" / "populations.json").exists():
             pj = _load(run_dir / "enhanced" / "populations.json")

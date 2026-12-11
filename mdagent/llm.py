@@ -141,6 +141,17 @@ class RunPlan(BaseModel):
                           "the user named the method (for example 'only plain MD', 'use adaptive sampling'); Auto-MD "
                           "runs only that and suggests changes in the chat.")
     goal: Optional[str] = Field(None, description="What the user wants to know, in the user's own words.")
+    precision_level: Optional[Literal["rough", "standard", "careful"]] = Field(
+        None, description="One word for all precision targets, only if the user says how precise the answer must "
+                          "be in words: 'rough' for a quick look or screening (twice as wide, about 1/4 of the "
+                          "sampling), 'careful' for a result for a paper or a precise answer (0.6 times as wide, "
+                          "about 2.8 times the sampling). Default null (= standard). A precision the user gives as "
+                          "a number goes in precision or the fields of that quantity, and wins over the level.")
+    numeric_precision: Optional[Literal["single", "mixed", "double"]] = Field(
+        None, description="Floating-point precision of the GPU calculation, only if the user names one: float32 or "
+                          "32-bit -> 'single' (the default and the fastest, so leave it null unless asked), "
+                          "float64 or 64-bit -> 'double', 'mixed' as it is. float16 or 16-bit does not exist in "
+                          "OpenMM: leave null and say so in the summary.")
     precision: Optional[float] = Field(
         None, description="Largest allowed error of a state population (0 to 1), only if the user "
                           "states a precision (for example 'within 5%' -> 0.05). Default 0.05.")
@@ -205,6 +216,11 @@ Defaults (state them when the user's request matches, as "met"; never say a defa
 0.15 M NaCl, CHARMM36m with TIP3P water, pH 7, a cubic box with 1.0 nm of water around the protein. The user may
 change the temperature, the salt concentration, the cation (Na+ or K+), the force field, the pH and the box.
 
+Precision: if the user says in words how precise the answer must be ("a quick look", "roughly", "for a paper"),
+set precision_level to "rough" or "careful" (about 1/4 or 2.8 times the sampling; say so in `summary`). A number
+goes in `precision` or the field of that quantity and wins over the level. Set numeric_precision only if the user
+names one; float16 does not exist in OpenMM: set nothing and say so.
+
 Rules:
 - Fill in only what the user asked for. Leave every other field null, so it keeps its default.
 - Never guess a ligand name, a residue number or a chain. Use only names and numbers that appear in
@@ -254,7 +270,8 @@ FLAGS = [  # RunPlan field -> command line option
     ("no_flip_patience_ns", "--no-flip-patience-ns"), ("sampling", "--sampling"),
     ("enhanced_ns", "--enhanced-ns"), ("enhanced_replicas", "--enhanced-replicas"),
     ("enhanced_max_residues", "--enhanced-max-residues"), ("equil_ps", "--equil-ps"), ("mode", "--mode"),
-    ("goal", "--goal"), ("precision", "--precision"), ("criterion", "--criterion"), ("allow", "--allow"),
+    ("goal", "--goal"), ("precision", "--precision"), ("precision_level", "--precision-level"),
+    ("numeric_precision", "--numeric-precision"), ("criterion", "--criterion"), ("allow", "--allow"),
     ("allocation", "--allocation"), ("budget_ns", "--budget-ns"), ("max_replicas", "--max-replicas"),
     ("basins", "--basins"), ("rate_rel_error", "--rate-rel-error"), ("fes_error_kcal", "--fes-error-kcal"),
     ("chains", "--chains"), ("uniprot", "--uniprot"), ("termini", "--termini"),

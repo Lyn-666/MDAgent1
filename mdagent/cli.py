@@ -47,6 +47,7 @@ if _missing_packages():   # Say how to fix it, instead of a long traceback.
     sys.exit(2)
 
 from .target import Target, parse_residue_spec, resolve_target  # noqa: E402
+from .levels import LEVELS  # noqa: E402
 from .uncertainty import CRITERIA  # noqa: E402
 
 
@@ -232,6 +233,9 @@ def resolve_defaults(args) -> None:
         args.user_limits = getattr(args, "max_ns", None) is not None or bool(getattr(args, "budget_ns", 0.0))
     if getattr(args, "max_ns", None) is None:
         args.max_ns = PLANNED_MAX_NS if args.allocation == "projection" else FIXED_MAX_NS
+    from .levels import apply as apply_level
+
+    apply_level(args)   # --precision-level sets the precision targets the user did not set by number.
     # The starting number of replicas never exceeds the user's limit ("at most 2 replicas" must not start 3).
     start, limit = getattr(args, "replicas", None), getattr(args, "max_replicas", None)
     if start is not None and limit is not None and start > limit >= 1:
@@ -551,6 +555,15 @@ def cmd_run(args) -> int:
     if args.quantity == "event":
         _check_events(parse_events(args.observe), out / "protein.pdb")
 
+    from .advice import QUANTITY_KIND, plan_notes
+
+    run_notes = plan_notes(
+        forcefield=args.forcefield, target_kind=QUANTITY_KIND.get(args.quantity, "residues"),
+        sequence=args.sequence, n_residues=peptide and len(peptide.residues) or (check.n_residues if check else None),
+        prepared=amber, precision_level=getattr(args, "precision_level", None),
+        numeric_precision=getattr(args, "numeric_precision", None))
+    for n in run_notes:
+        print("Note: " + n.en)
     loop = LoopSettings(
         first_ns=min(args.first_ns, args.max_ns),
         extend_ns=args.extend_ns if args.extend_ns is not None else max(5.0, round(args.max_ns / 20.0)),
@@ -565,7 +578,8 @@ def cmd_run(args) -> int:
         n_replicas=args.replicas,
         base_seed=args.seed,
         md=MDSettings(save_interval_ps=args.save_ps, platform=args.platform, equilibration_ps=args.equil_ps,
-                      temperature_k=args.temperature, gpus=args.gpus),
+                      temperature_k=args.temperature, gpus=args.gpus,
+                      numeric_precision=getattr(args, "numeric_precision", None)),
         loop=loop,
         setup=asdict(setup) if setup else {"amber": [str(args.prmtop), str(args.inpcrd)]},
         sampling=args.sampling,
@@ -575,7 +589,9 @@ def cmd_run(args) -> int:
         backbone=[s.label for s in basin_sets],
         backbone_settings={"basins": args.basins, "margin_deg": args.basin_margin, "rama": args.rama_basins}
         if args.quantity == "backbone" else {},
-        notes={"replicas_at_start": args.replicas},
+        notes={"replicas_at_start": args.replicas,
+               **({"precision_level": args.precision_level} if getattr(args, "precision_level", None) else {}),
+               "advice": [{"topic": n.topic, "en": n.en, "zh": n.zh} for n in run_notes]},
         events=[e.label for e in parse_events(args.observe)] if args.quantity == "event" else [],
         adaptive={"policy": args.adaptive_policy, "n_clusters": args.adaptive_clusters,
                   "full_interval_ps": args.full_save_ps} if args.sampling == "adaptive" else {},
@@ -896,6 +912,17 @@ def build_parser() -> argparse.ArgumentParser:
                    help="auto (default): Auto-MD chooses when to switch methods and when to stop. guided: run "
                         "only the method you chose; Auto-MD suggests changes in the chat but does not switch.")
     r.add_argument("--goal", default="", help="What you want to know, in your own words (kept in run.json).")
+    r.add_argument("--precision-level", default=None, choices=list(LEVELS),
+                   help="One word for all precision targets: rough (twice as wide, about 1/4 of the sampling), "
+                        "standard (the defaults) or careful (0.6 times as wide, about 2.8 times the sampling). "
+                        "A number you give with --precision, --stability-tolerance, --rate-rel-error, "
+                        "--fes-error-kcal or --max-departure-rate wins over the level.")
+    r.add_argument("--numeric-precision", default=None, choices=["single", "mixed", "double"],
+                   help="Floating-point precision of the GPU calculation. single (32-bit, the OpenMM default on "
+                        "CUDA, HIP and OpenCL, and the fastest): the default here. mixed: forces in 32-bit, the "
+                        "integration in 64-bit; double: all in 64-bit, much slower on most GPUs. 16-bit does not "
+                        "exist in OpenMM and is too coarse for MD. The CPU platform has one precision and ignores "
+                        "this option.")
     r.add_argument("--precision", type=float, default=0.05,
                    help="Tolerance on any state population (0 to 1). Default 0.05.")
     r.add_argument("--criterion", default="standard_error", choices=list(CRITERIA),

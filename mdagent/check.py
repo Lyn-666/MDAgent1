@@ -81,6 +81,7 @@ class CheckResult:
     # Per chain: (protein continues before the first residue, protein continues after the last residue).
     # The build caps such ends with ACE / NME by default.
     cap_ends: dict = field(default_factory=dict)
+    n_residues: int | None = None   # Residues with coordinates in the kept chains (the build may add or remove some).
 
     @property
     def problems(self) -> list[Finding]:
@@ -281,6 +282,7 @@ def check_structure(path: str | Path, chains: list[str] | None = None, keep_tags
             else:
                 res.note(f"The file has {len(protein)} different protein chains ({', '.join(protein)}); all are kept.")
     res.chains = kept
+    res.n_residues = sum(len(p.observed[c]) for c in kept)
 
     if p.models > 1:
         res.note(f"The file has {p.models} models (for example an NMR ensemble); only the first is used.")
