@@ -25,19 +25,37 @@ Say in one sentence what you want to know about a protein or peptide. Auto-MD do
 
 **Not supported:** binding free energies; ligands without a prepared Amber system (they are removed).
 
-## Install
+## Install and start
 
-You need conda (e.g. Miniforge) and a Claude (Pro/Max/Team/Enterprise) or ChatGPT (Plus/Pro/Team/Enterprise) account. No API key. The script installs Claude Code or Codex and helps you log in.
+### Step 1. Install Claude Code or Codex, and log in
+
+Auto-MD talks to you through Claude Code (needs a Claude Pro, Max, Team or Enterprise plan) or Codex (needs a ChatGPT Plus, Pro, Team or Enterprise plan). No API key is needed. Install one of them:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+claude auth login
+```
+
+or
+
+```bash
+npm install -g @openai/codex
+codex login --device-auth
+```
+
+The login shows a link: open it in a browser on any computer or phone, sign in, and paste the code back if asked. Check with `claude auth status` or `codex login status`. If you cannot install it here (for example, no Node.js for Codex), skip this step: the script in step 2 asks which one you use and installs it into the Auto-MD environment.
+
+### Step 2. Install Auto-MD
+
+You need conda (for example Miniforge).
 
 ```bash
 git clone https://github.com/Lyn-666/MDAgent1.git
 cd MDAgent1
 bash scripts/install.sh
-conda activate mdagent
-python -m openmm.testInstallation
 ```
 
-On Windows use `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`. `bash scripts/install.sh --check` only shows what it would install; running it again repairs the environment. The test must report `Successfully computed forces` for CUDA (HIP on AMD, OpenCL on Mac).
+On Windows: `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`. The script reads your GPU driver and installs one fixed combination (`bash scripts/install.sh --check` only shows it; running the script again repairs the environment):
 
 | Your computer | Installed |
 |---|---|
@@ -49,7 +67,16 @@ On Windows use `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`. `
 
 Older NVIDIA drivers must be updated. Linux + NVIDIA is the tested target; AMD, macOS and native Windows are not yet tested on real hardware.
 
-## Use
+### Step 3. Check the GPU
+
+```bash
+conda activate mdagent
+python -m openmm.testInstallation
+```
+
+It must report `Successfully computed forces` for CUDA (HIP on AMD, OpenCL on Mac).
+
+### Step 4. Start and ask
 
 ```bash
 conda activate mdagent
@@ -62,7 +89,7 @@ Choose language, Claude or ChatGPT, and terminal or web page (`http://localhost:
 - **Phone, same network:** `mdagent start --network`, scan the QR code. Not encrypted; use only in a trusted network.
 - **From anywhere:** `mdagent start --tunnel` (free Cloudflare tunnel, HTTPS, new address each start). Do not share the link.
 
-Example requests:
+Then type your question in one sentence, for example:
 
 - *Download 3HTB and give the rotamer populations of residues within 5 Å of ligand JZ4.*
 - *Use /data/me/protein.pdb, backbone conformations of A:45–A:48, at most 3 replicas of 100 ns each.*
