@@ -19,12 +19,6 @@ Say in one sentence what you want to know about a protein or peptide. Auto-MD do
 - **Adaptive sampling**: restarts from selected conformations, populations from a Markov state model.
 - Auto-MD switches method **only with your permission**.
 
-**Input**
-- A PDB ID (downloaded and checked against UniProt), your own PDB file, or a prepared Amber system (`.prmtop` + `.inpcrd`, keeps ligands).
-- A peptide sequence, e.g. `Ac-AAKAAAAKAA-NH2` (20 standard amino acids, capped or charged ends).
-
-**Not supported:** binding free energies; ligands without a prepared Amber system (they are removed).
-
 ## Install and start
 
 ### Step 1. Install Claude Code or Codex, and log in
