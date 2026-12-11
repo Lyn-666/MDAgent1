@@ -75,7 +75,7 @@ Auto-MD currently does not support binding free-energy calculations.
 - Conda (for example [Miniforge](https://github.com/conda-forge/miniforge))
 - A Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan)
 
-You do not need an API key, and you do not need to install the terminal programs yourself. The install script asks which account you use, installs Claude Code or Codex into the Auto-MD environment, and helps you log in. Login works on a server without a browser: it shows a link that you open on any computer or phone.
+You do not need an API key, and you do not need to install the terminal programs yourself. The install script asks which account you use, installs Claude Code or Codex into the Auto-MD environment, and helps you log in. If neither program is on your computer when you run `mdagent start` (for example you skipped that step), `mdagent start` offers to install one right then, and to log in if you are not logged in yet. Login works on a server without a browser: it shows a link that you open on any computer or phone.
 
 ### 1. Clone the Repository
 

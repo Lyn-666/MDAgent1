@@ -183,7 +183,8 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 
 ## Troubleshooting
 
-- **"is not logged in"** when you run `mdagent start`: run the command it shows (`claude auth login` or `codex login --device-auth`) after `conda activate mdagent`, then start again. To install the other program later, run `bash scripts/install.sh` again and choose it.
+- **No Claude Code or Codex on the computer** when you run `mdagent start`: it asks whether to install one now (into the `mdagent` environment, no administrator rights). Say yes, then log in when it asks.
+- **"is not logged in"** when you run `mdagent start`: it asks whether to log in now. If you say no, run the command it shows (`claude auth login` or `codex login --device-auth`) after `conda activate mdagent`, then start again. To install the other program later, run `bash scripts/install.sh` again and choose it.
 - **CUDA does not work** (for example `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, or the CUDA line of `python -m openmm.testInstallation` fails): in the MDAgent1 folder, run `bash scripts/install.sh` again. It reads the CUDA version of your NVIDIA driver (`nvidia-smi`) and installs matching CUDA components into the existing environment. If it says your driver is too old, update the NVIDIA driver and run it once more. If it says it could not change the existing environment, run `MDAGENT_FRESH=1 bash scripts/install.sh` (this deletes and recreates only the conda environment; your runs stay).
 - **`No module named 'mdagent'`:** reinstall in the current folder with `python -m pip install -e .`.
 - **conda hangs at "Collecting package metadata":** add `--solver=libmamba`.
