@@ -13,7 +13,17 @@ Say in one sentence what you want to know about a protein or peptide. Auto-MD do
 | Is the structure stable? | RMSD, Rg, departure rate, RMSD–Rg map, clustering |
 | Helix/strand content | DSSP populations per residue |
 
-Methods: plain MD (default), metadynamics with reweighting, adaptive sampling. Auto-MD switches method only with your permission. Peptides can be given as a sequence (`Ac-AAKAAAAKAA-NH2`, 20 standard amino acids). Not supported: binding free energies; ligands need a prepared Amber system (`.prmtop` + `.inpcrd`).
+**Sampling methods**
+- **Plain MD** (default): Auto-MD decides how many replicas, how long, and when to stop.
+- **Enhanced sampling**: well-tempered metadynamics on side chains or backbone φ/ψ, with reweighting to equilibrium populations.
+- **Adaptive sampling**: restarts from selected conformations, populations from a Markov state model.
+- Auto-MD switches method **only with your permission**.
+
+**Input**
+- A PDB ID (downloaded and checked against UniProt), your own PDB file, or a prepared Amber system (`.prmtop` + `.inpcrd`, keeps ligands).
+- A peptide sequence, e.g. `Ac-AAKAAAAKAA-NH2` (20 standard amino acids, capped or charged ends).
+
+**Not supported:** binding free energies; ligands without a prepared Amber system (they are removed).
 
 ## Install
 
