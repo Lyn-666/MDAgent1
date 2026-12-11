@@ -125,6 +125,31 @@ Choose a question **that you care about and whose answer you partly know**. Then
 
 > Simulate the peptide Ac-XXXXXXXX-NH2 (your sequence) and tell me the helix content of each residue. At most 3 replicas of 100 ns.
 
+### Which system should I use?
+
+Use a system you know. If you have none, start with one of these. A good first system has **one protein chain, no metal ions, no unusual residues, and fewer than about 150 residues**. Avoid membrane proteins, large complexes and anything above 300 residues for the first test: they need days of GPU time.
+
+**Tried by the developers on a GPU** (the sentences below are known to work):
+
+| System | What it is | Sentence to say | Time on a recent GPU |
+|---|---|---|---|
+| 181L | T4 lysozyme L99A with benzene. The Val111 side chain in the pocket rarely flips. | Download 181L, look at the side chain of A:111. Continue even if the structure check finds problems. At most 3 replicas of 20 ns. | a few hours |
+| 1UBQ | Ubiquitin, 76 residues, no ligand. | Download 1UBQ, use UniProt P0CG48 as the reference sequence, keep both termini charged. Look at the side-chain conformations of A:16, A:32 and A:63, error at most 5%. 3 replicas, at most 10 ns each. | a few hours |
+| 1UBQ (distance) | The Lys11–Glu34 salt bridge on the surface. | Use 1UBQ (UniProt P0CG48, charged termini), look at the distance between NZ of Lys11 and CD of Glu34, within 0.45 nm counts as near. 3 replicas, at most 10 ns each. | a few hours |
+| 1YRF | Villin headpiece HP35, 35 residues, folds fast. | Download 1YRF and check whether the protein stays structurally stable. At most 3 replicas of 100 ns. | up to about 7 hours |
+| Peptide | A short helix-forming peptide built from the sequence. | Simulate the peptide Ac-AAKAAAAKAA-NH2 and tell me the helix content of each residue. At most 3 replicas of 100 ns. | not timed yet |
+
+**Not tried yet.** These are small, well-known systems from the literature. We expect them to work, but we have not run them. Please tell us what happens, also when it fails. NMR files hold many models; the agent uses the first one.
+
+| System | Why it is a good test |
+|---|---|
+| 1UAO (chignolin, 10 residues) | The smallest β-hairpin. It folds and unfolds fast, so "does it stay structurally stable?" should give a clear answer. |
+| 1L2Y (Trp-cage, 20 residues) | A small, fast-folding miniprotein. Good for the stability question and for backbone φ/ψ. |
+| 1PGA (protein G B1 domain, 56 residues) | A helix packed on a four-strand β-sheet. Good for the stability question or backbone φ/ψ of a few residues. |
+| 5PTI (BPTI, 58 residues) | Has three disulfide bonds. It tests the structure check and the disulfide handling. |
+
+If the structure check stops on any of them, answer in one sentence or report it as in step 6. That is useful feedback too.
+
 Tips:
 
 - **For the first test, add "at most 3 replicas of 100 ns".** That is at most 300 ns, which is less than a day on a recent GPU. Without it, the default limit is 10 replicas × 2 µs, and slow questions can run for a long time.
