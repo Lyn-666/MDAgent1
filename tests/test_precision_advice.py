@@ -202,3 +202,34 @@ def test_a_peptide_card_warns_about_ff14sb(project):
     action = ChatAction(action="plan_run", reply="ok", run_name="pep", pdb=None, plan=plan)
     card = _assistant(project, action).message("helicity of this peptide with ff14SB", lang="en")["card"]
     assert any("too compact" in n for n in card["notes"])
+
+
+# ---------------------------------------------------------------- the report
+
+def test_the_report_names_the_notes_and_the_numeric_precision(tmp_path):
+    import json
+
+    from mdagent.report import write
+    from test_report import _run
+
+    run = _run(tmp_path, "a")
+    state = json.loads((run / "run.json").read_text())
+    state["md"]["numeric_precision"] = "double"
+    state["notes"]["advice"] = [{"topic": n.topic, "en": n.en, "zh": n.zh} for n in advice.plan_notes(
+        forcefield="charmm36m", target_kind="residues", n_residues=164, precision_level="careful",
+        numeric_precision="double")]
+    (run / "run.json").write_text(json.dumps(state))
+    zh, en = write(run)
+    text_en, text_zh = en.read_text(), zh.read_text()
+    assert "Numeric precision: double (GPU platforms)." in text_en and "数值精度：double" in text_zh
+    assert "Resolution: all-atom with explicit water" in text_en and "分辨率：全原子" in text_zh
+    assert "Precision level careful" in text_en and "Force field: CHARMM36m (the default)" in text_en
+    assert "Numeric precision: double." not in text_en   # the note topic "numeric" is not repeated in the report
+
+
+def test_old_runs_without_notes_still_report(tmp_path):
+    from mdagent.report import write
+    from test_report import _run
+
+    zh, en = write(_run(tmp_path, "old"))
+    assert "Resolution:" not in en.read_text()

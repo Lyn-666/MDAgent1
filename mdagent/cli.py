@@ -614,6 +614,8 @@ def cmd_run(args) -> int:
                 else f"backbone basins of {', '.join(state.backbone)} (populations, transition statistics, dG, "
                      f"the free-energy landscape; rate error at most {goal.rate_rel_error:g}, landscape error at most "
                      f"{goal.fes_error_kcal:g} kcal/mol)" if state.backbone
+                else "helix, strand and coil populations of the target residues (DSSP)"
+                if state.quantity == "secondary_structure"
                 else "chi1 populations of the target side chains")
         if state.quantity == "structure_stability":
             print(f"Goal: structure stability of {state.target_description or 'the protein'}: backbone RMSD from the "
