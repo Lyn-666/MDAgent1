@@ -125,6 +125,48 @@ Choose a question **that you care about and whose answer you partly know**. Then
 
 > Simulate the peptide Ac-XXXXXXXX-NH2 (your sequence) and tell me the helix content of each residue. At most 3 replicas of 100 ns.
 
+### Which system should I use?
+
+Use a system you know. If you have none, start with one of these. A good first system has **one protein chain, no metal ions, no unusual residues, and fewer than about 150 residues**. Avoid membrane proteins, large complexes and anything above 300 residues for the first test: they need days of GPU time.
+
+**Tried by the developers on a GPU** (the sentences below are known to work):
+
+| System | What it is | Sentence to say | Time on a recent GPU |
+|---|---|---|---|
+| 181L | T4 lysozyme L99A with benzene. The Val111 side chain in the pocket rarely flips. | Download 181L, look at the side chain of A:111. Continue even if the structure check finds problems. At most 3 replicas of 20 ns. | a few hours |
+| 1UBQ | Ubiquitin, 76 residues, no ligand. | Download 1UBQ, use UniProt P0CG48 as the reference sequence, keep both termini charged. Look at the side-chain conformations of A:16, A:32 and A:63, error at most 5%. 3 replicas, at most 10 ns each. | a few hours |
+| 1UBQ (distance) | The Lys11–Glu34 salt bridge on the surface. | Use 1UBQ (UniProt P0CG48, charged termini), look at the distance between NZ of Lys11 and CD of Glu34, within 0.45 nm counts as near. 3 replicas, at most 10 ns each. | a few hours |
+| 1YRF | Villin headpiece HP35, 35 residues, folds fast. | Download 1YRF and check whether the protein stays structurally stable. At most 3 replicas of 100 ns. | up to about 7 hours |
+| Peptide | A short helix-forming peptide built from the sequence. | Simulate the peptide Ac-AAKAAAAKAA-NH2 and tell me the helix content of each residue. At most 3 replicas of 100 ns. | not timed yet |
+
+**Not tried yet.** These are small, well-known systems from the literature. We expect them to work, but we have not run them. Please tell us what happens, also when it fails. NMR files hold many models; the agent uses the first one.
+
+| System | Why it is a good test |
+|---|---|
+| 1UAO (chignolin, 10 residues) | The smallest β-hairpin. It folds and unfolds fast, so "does it stay structurally stable?" should give a clear answer. |
+| 1L2Y (Trp-cage, 20 residues) | A small, fast-folding miniprotein. Good for the stability question and for backbone φ/ψ. |
+| 1PGA (protein G B1 domain, 56 residues) | A helix packed on a four-strand β-sheet. Good for the stability question or backbone φ/ψ of a few residues. |
+| 5PTI (BPTI, 58 residues) | Has three disulfide bonds. It tests the structure check and the disulfide handling. |
+
+If the structure check stops on any of them, answer in one sentence or report it as in step 6. That is useful feedback too.
+
+#### Test case: NTL9 (PDB 2HBA, from the DE Shaw fast-folding set)
+
+NTL9 is the N-terminal domain of ribosomal protein L9: a small α/β protein, one chain, no ligand. The DE Shaw group used it in their long folding simulations, so it is a well-known system. **We have not run it yet.** The file may hold more residues than the 39 used in that study, and it may carry the K12M mutation, so the structure check can report a difference. Read what it says. Say "continue even if the structure check finds problems" only if you agree with the difference.
+
+Run the two sentences below as two separate runs. Both start from the folded structure and need about 7 to 12 hours on a recent GPU (an estimate from HP35, not measured).
+
+1. **Stability:** "Download 2HBA and check whether the protein stays structurally stable. At most 3 replicas of 100 ns."
+2. **Secondary structure:** "Download 2HBA and tell me the helix, strand and coil content of each residue. At most 3 replicas of 100 ns."
+
+What a sensible result looks like:
+
+- At 300 K a folded protein should stay near its start structure. The report should say "stable for the time watched" and give an upper bound for the rate of leaving the start structure (about 10 per µs for 300 ns in total). It should not say "stable forever".
+- The RMSD should rise in the first nanoseconds and then stay flat. A floppy chain end can raise it. The clusters and the RMSD–Rg surface show whether one structure dominates.
+- In the secondary-structure run, the helix and strand residues of the start structure should keep their state. Loop residues and residues near the chain ends can change often.
+
+Please report: (1) did the structure check stop, and with which message; (2) did the card match your sentence; (3) the stop reason and the compute used; (4) one thing in the report that you did not understand or do not believe.
+
 Tips:
 
 - **For the first test, add "at most 3 replicas of 100 ns".** That is at most 300 ns, which is less than a day on a recent GPU. Without it, the default limit is 10 replicas × 2 µs, and slow questions can run for a long time.
@@ -183,7 +225,8 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 
 ## Troubleshooting
 
-- **"is not logged in"** when you run `mdagent start`: run the command it shows (`claude auth login` or `codex login --device-auth`) after `conda activate mdagent`, then start again. To install the other program later, run `bash scripts/install.sh` again and choose it.
+- **No Claude Code or Codex on the computer** when you run `mdagent start`: it asks whether to install one now (into the `mdagent` environment, no administrator rights). Say yes, then log in when it asks.
+- **"is not logged in"** when you run `mdagent start`: it asks whether to log in now. If you say no, run the command it shows (`claude auth login` or `codex login --device-auth`) after `conda activate mdagent`, then start again. To install the other program later, run `bash scripts/install.sh` again and choose it.
 - **CUDA does not work** (for example `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, or the CUDA line of `python -m openmm.testInstallation` fails): in the MDAgent1 folder, run `bash scripts/install.sh` again. It reads the CUDA version of your NVIDIA driver (`nvidia-smi`) and installs matching CUDA components into the existing environment. If it says your driver is too old, update the NVIDIA driver and run it once more. If it says it could not change the existing environment, run `MDAGENT_FRESH=1 bash scripts/install.sh` (this deletes and recreates only the conda environment; your runs stay).
 - **`No module named 'mdagent'`:** reinstall in the current folder with `python -m pip install -e .`.
 - **conda hangs at "Collecting package metadata":** add `--solver=libmamba`.

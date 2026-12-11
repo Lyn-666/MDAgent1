@@ -18,6 +18,7 @@ language model, so they cost no tokens: /runs, /chats, /open, /confirm, /new,
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from pathlib import Path
 from typing import Callable
@@ -113,6 +114,8 @@ def show_card(card: dict, lang: str, out: Callable[[str], None]) -> None:
         out(card["save_text"])
     if "changed" in card:
         out(T["changed"] + (", ".join(card["changed"]) if card["changed"] else T["none"]))
+    for note in card.get("notes") or []:
+        out("  - " + note)
     if card.get("check"):
         out(T["check"])
         out("  " + card["check"].replace("\n", "\n  "))
@@ -328,6 +331,33 @@ def _choose(question: str, options: list[tuple[str, str]], default: str | None,
             return keys[int(a) - 1]
 
 
+def _install_language_model(zh: bool, read, out) -> str | None:
+    """Offer to install Claude Code or Codex (npm, into the environment, no administrator rights).
+
+    Returns the name of the program that is installed and can be started, or None (declined or failed)."""
+    choice = _choose(
+        "没有找到 Claude Code 或 Codex。它们只负责把你的话填进设置表。现在帮你安装吗？"
+        "（装在当前环境里，不需要管理员权限；之后用你自己的账号登录）" if zh else
+        "Neither Claude Code nor Codex was found. One of them turns your words into the settings form. Install one "
+        "now? (It goes into the current environment, needs no administrator rights, and you log in with your own "
+        "account afterwards.)",
+        [("claude", "安装 Claude Code（Claude 账号：Pro、Max、Team 或 Enterprise）" if zh else
+          "Install Claude Code (a Claude account: Pro, Max, Team or Enterprise)"),
+         ("codex", "安装 Codex（ChatGPT 账号：Plus、Pro、Team 或 Enterprise）" if zh else
+          "Install Codex (a ChatGPT account: Plus, Pro, Team or Enterprise)"),
+         ("none", "不安装，只用命令行" if zh else "Do not install; use the command line only")], "claude", read, out)
+    if choice == "none":
+        return None
+    out(f"正在安装 {BACKEND_NAMES[choice]}，需要几分钟 ……" if zh else
+        f"Installing {BACKEND_NAMES[choice]}. This takes a few minutes ...")
+    problem = backends.install_program(choice, say=out)
+    if problem:
+        out(f"安装失败：{problem}" if zh else f"The installation failed: {problem}")
+        return None
+    out("安装好了。" if zh else "Installed.")
+    return choice
+
+
 def start(root: Path, backend: str | None = None, ui: str | None = None, lang: str | None = None,
           port: int = 8765, open_browser: bool = True, read: Callable[[str], str] = input,
           out: Callable[[str], None] = print, network: bool | None = None, tunnel: bool | None = None) -> int:
@@ -359,13 +389,17 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None,
     if backend is None:
         found = backends.available()
         if not found:
-            out("没有找到语言模型。在 MDAgent1 文件夹里运行 bash scripts/install.sh，它会安装并登录 Claude Code 或 Codex。\n"
-                "不用语言模型也可以直接用命令行：python -m mdagent run --help" if zh else
-                "No language model found. In the MDAgent1 folder, run: bash scripts/install.sh. It installs and logs in "
-                "Claude Code or Codex.\n"
-                "You can also use the command line without a language model: python -m mdagent run --help")
-            return 2
-        if len(found) == 1:
+            interactive = read is not input or sys.stdin.isatty()
+            backend = _install_language_model(zh, read, out) if interactive else None
+            if backend is None:
+                out("没有找到语言模型。在 MDAgent1 文件夹里运行 bash scripts/install.sh，它会安装并登录 Claude Code 或 Codex。\n"
+                    "不用语言模型也可以直接用命令行：python -m mdagent run --help" if zh else
+                    "No language model found. In the MDAgent1 folder, run: bash scripts/install.sh. It installs and logs in "
+                    "Claude Code or Codex.\n"
+                    "You can also use the command line without a language model: python -m mdagent run --help")
+                return 2
+            found = [backend]
+        elif len(found) == 1:
             backend = found[0]
             out(f"语言模型：{BACKEND_NAMES[backend]}（这台电脑上只找到这一个）" if zh else
                 f"Language model: {BACKEND_NAMES[backend]} (the only one found on this computer)")
@@ -375,6 +409,15 @@ def _start(root, backend, ui, lang, port, open_browser, read, out, network=None,
                           [(b, BACKEND_NAMES[b]) for b in found], saved.get("backend"), read, out)
 
     login = backends.login_problem(backend)
+    if login and (read is not input or sys.stdin.isatty()):
+        # Run the login here, in this window: it shows a link and asks for a code.
+        if _choose(f"{BACKEND_NAMES.get(backend, backend)} 还没有登录。现在登录吗？" if zh else
+                   f"{BACKEND_NAMES.get(backend, backend)} is not logged in. Log in now?",
+                   [("yes", "现在登录（会显示一个链接，在任何一台电脑或手机的浏览器里打开并登录）" if zh else
+                     "Yes, log in now (a link appears: open it in a browser on any computer or phone and sign in)"),
+                    ("no", "不，稍后自己登录" if zh else "No, I will do it later")], "yes", read, out) == "yes":
+            if backends.log_in(backend):
+                login = None
     if login:
         out(f"{BACKEND_NAMES.get(backend, backend)} 还没有登录。请先运行：{login}\n"
             "它会显示一个链接，在任何一台电脑或手机的浏览器里打开、登录，需要时把代码贴回终端。然后再运行 mdagent start。" if zh else
