@@ -84,7 +84,8 @@ def test_plain_md_then_enhanced_sampling_and_resume(tmp_path):
     pops = json.loads((d / "populations.json").read_text())
     assert [r["residue"] for r in pops["residues"]] == labels and pops["n_replicas"] == 2
     assert any(line.startswith("\nReweighted chi1 populations") for line in logs)
-    assert any(line.startswith("Enhanced sampling for VAL111") for line in logs)
+    # The residues are listed slowest first; in a 2 ps run either one can come first.
+    assert any(line.startswith("Enhanced sampling for ") and "VAL111" in line.split(":")[0] for line in logs)
     assert read(tmp_path)[-1]["kind"] in ("done", "suggestion")
 
     # Resume with a longer enhanced sampling (as resume --enhanced-ns does): it continues from the
