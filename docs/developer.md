@@ -35,10 +35,10 @@ After the install, run `python -m openmm.testInstallation` and check that the CU
 
 If tests or simulations crash at random with "Segmentation fault", the CPU may have unstable cores (some Intel 13th and 14th generation CPUs have this problem). Run `python scripts/find_bad_cores.py`. It does the same calculation on each core, finds the cores that compute wrong results or crash, and gives a `taskset -c ...` command that uses only the good cores.
 
-**2. Run a test of a few minutes:** use the included T4 lysozyme (`examples/181L.pdb`) and look at the pocket around benzene. 181L has two differences from its UniProt reference sequence, so add `--accept-problems`.
+**2. Run a test of a few minutes:** use T4 lysozyme L99A (`--pdb-id 181L`, downloaded to `structures/181L.pdb`) and look at the pocket around benzene. 181L has two differences from its UniProt reference sequence, so add `--accept-problems`.
 
 ```bash
-python -m mdagent run --pdb examples/181L.pdb --around-ligand BNZ --out runs/first_test --accept-problems \
+python -m mdagent run --pdb-id 181L --around-ligand BNZ --out runs/first_test --accept-problems \
     --replicas 2 --first-ns 0.1 --extend-ns 0.1 --max-ns 0.3 --no-flip-patience-ns 0.25 --enhanced-ns 0.1 --equil-ps 60
 ```
 
@@ -150,7 +150,7 @@ What it checks:
 
 When you are sure the problems do not matter, add `--accept-problems` to continue. The check report is saved as `structure_check.txt` in the run folder.
 
-Note: `examples/181L.pdb` has two unexplained differences from UniProt P00720 (R12G, I137R). So add `--accept-problems` when you test with it.
+Note: 181L has two unexplained differences from UniProt P00720 (R12G, I137R). So add `--accept-problems` when you test with it.
 
 ## Equilibration
 
@@ -192,10 +192,10 @@ bash scripts/install.sh && conda activate mdagent
 
 # Start. The agent decides how long to run, at most 20 ns per replica.
 # 181L has two differences from the UniProt reference sequence, so add --accept-problems (see "Structure check (PDB file or PDB ID)").
-python -m mdagent run --pdb examples/181L.pdb --around-ligand BNZ --out runs/181L --accept-problems
+python -m mdagent run --pdb-id 181L --around-ligand BNZ --out runs/181L --accept-problems
 
 # First check protonation states with PROPKA, use Amber ff19SB + OPC and 0.1 M KCl, only build the system without MD.
-python -m mdagent run --pdb examples/181L.pdb --around-ligand BNZ --out runs/181L_b --accept-problems \
+python -m mdagent run --pdb-id 181L --around-ligand BNZ --out runs/181L_b --accept-problems \
     --check-protonation --forcefield amber19 --ion-conc 0.1 --cation K+ --setup-only
 python -m mdagent resume --run runs/181L_b   # After reading the report, start MD.
 
@@ -238,7 +238,7 @@ Files are saved on the computer that runs the simulation. The first line of the 
 
 ## Test systems
 
-`examples/181L.pdb` is the complex of T4 lysozyme L99A with benzene. The Val111 side chain in the pocket rarely flips in conventional MD. The literature reports this.
+181L (PDB ID; `tests/data/181L.pdb` is a copy for the offline tests) is the complex of T4 lysozyme L99A with benzene. The Val111 side chain in the pocket rarely flips in conventional MD. The literature reports this.
 
 ## Current limitations
 
@@ -751,7 +751,7 @@ If `ANTHROPIC_API_KEY` is set, Claude Code uses this key instead of your subscri
 ## Describing a run in one sentence (`ask`, one-off command)
 
 ```bash
-python -m mdagent ask --pdb examples/181L.pdb --out runs/a "Use CHARMM, look at the pocket around benzene, 0.1 M KCl, check protonation first"
+python -m mdagent ask --pdb-id 181L --out runs/a "Use CHARMM, look at the pocket around benzene, 0.1 M KCl, check protonation first"
 ```
 
 Like `start`, it uses the Claude Code or Codex login (`--backend claude` or `--backend codex`; the default selects the first one installed). With an Anthropic API key, you can also use `--backend api`; then first run `python -m pip install -e ".[llm]"`. It is not a chat: you give one sentence, the program shows the settings and the command, and it starts after you type `y`. It is suitable for scripts.

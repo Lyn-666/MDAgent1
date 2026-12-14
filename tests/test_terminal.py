@@ -29,8 +29,8 @@ def _not_over_ssh(monkeypatch):
 
 @pytest.fixture
 def project(tmp_path):
-    (tmp_path / "examples").mkdir()
-    shutil.copy(REPO / "examples" / "181L.pdb", tmp_path / "examples" / "181L.pdb")
+    (tmp_path / "structures").mkdir()
+    shutil.copy(REPO / "tests" / "data" / "181L.pdb", tmp_path / "structures" / "181L.pdb")
     (tmp_path / "structures" / "uniprot").mkdir(parents=True)
     for f in (REPO / "tests" / "data" / "uniprot").glob("*.fasta"):
         shutil.copy(f, tmp_path / "structures" / "uniprot" / f.name)
@@ -49,7 +49,7 @@ def test_terminal_card_runs_only_after_yes(project):
 
     def call(backend, system, prompt, model):
         calls.append(prompt)
-        return ChatAction(action="plan_run", reply="I will run it.", run_name="dev", pdb="examples/181L.pdb", plan=plan)
+        return ChatAction(action="plan_run", reply="I will run it.", run_name="dev", pdb="structures/181L.pdb", plan=plan)
 
     a = Assistant(root=project, backend="claude", runs=Runs(project), call=call, ui="terminal")
     started = []
@@ -62,7 +62,7 @@ def test_terminal_card_runs_only_after_yes(project):
     assert len(calls) == 2 and started == ["dev"]
     assert "Nothing was done." in text and "started in the background" in text
     assert "Type /runs" in text and "run card" not in text   # Terminal wording, not the web page's.
-    assert "Command: python -m mdagent run --pdb examples/181L.pdb --out runs/dev" in text
+    assert "Command: python -m mdagent run --pdb structures/181L.pdb --out runs/dev" in text
     assert "/runs" in text and "Bye." in text
 
 
@@ -106,7 +106,7 @@ def test_ask_uses_the_chosen_login(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(backends, "call", call)
     monkeypatch.setattr(backends, "available", lambda: ["codex"])
-    assert ask("atp pocket", str(REPO / "examples" / "181L.pdb"), str(tmp_path / "r")) == 3
+    assert ask("atp pocket", str(REPO / "tests" / "data" / "181L.pdb"), str(tmp_path / "r")) == 3
     assert seen["backend"] == "codex" and "(codex)" in capsys.readouterr().out
 
 
@@ -159,7 +159,7 @@ def test_long_replies_can_be_read_in_a_pager_and_commands_work_at_the_question(p
     long_reply = "\n".join(f"line {i}" for i in range(200))
 
     def call(backend, system, prompt, model):
-        return ChatAction(action="plan_run", reply=long_reply, run_name="dev", pdb="examples/181L.pdb", plan=plan)
+        return ChatAction(action="plan_run", reply=long_reply, run_name="dev", pdb="structures/181L.pdb", plan=plan)
 
     a = Assistant(root=project, backend="claude", runs=Runs(project), call=call, ui="terminal")
     started, paged = [], []
@@ -248,7 +248,7 @@ def test_terminal_follows_a_conversation_from_the_web_page(project):
                    accept_problems=True, max_ns=0.3)
     web = Assistant(root=project, backend="claude", runs=Runs(project),
                     call=lambda *a: ChatAction(action="plan_run", reply="Proposed on the phone.", run_name="phone",
-                                               pdb="examples/181L.pdb", plan=plan))
+                                               pdb="structures/181L.pdb", plan=plan))
     r = web.message("run 181L from my phone")
     term = Assistant(root=project, backend="claude", runs=Runs(project), ui="terminal",
                      call=lambda *a: ChatAction(action="answer", reply="terminal reply"))

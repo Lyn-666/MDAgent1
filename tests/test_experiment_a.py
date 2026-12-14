@@ -40,7 +40,7 @@ def test_a_frame_between_basins_keeps_the_last_basin():
 
 
 def test_the_dihedrals_are_the_ones_mdtraj_computes():
-    t = md.load("examples/181L.pdb")
+    t = md.load("tests/data/181L.pdb")
     rama = BasinSet.parse("rama:A:52")
     phi_i, phi = md.compute_phi(t)
     psi_i, psi = md.compute_psi(t)
@@ -148,7 +148,7 @@ def test_basins_are_read_from_the_trajectories_of_a_run(tmp_path):
     from mdagent.experiment_a import pool_from_run
     from mdagent.simulate import MDSettings
 
-    t = md.load("examples/181L.pdb")
+    t = md.load("tests/data/181L.pdb")
     keep = [a.index for a in t.topology.atoms if a.residue.chain.chain_id == "A" and 50 <= a.residue.resSeq <= 54]
     part = t.atom_slice(keep)
     part.save_pdb(str(tmp_path / "protein.pdb"))

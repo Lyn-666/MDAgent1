@@ -187,7 +187,7 @@ def test_clustering_can_be_asked_for_other_quantities():
     from mdagent.llm import RunPlan, to_argv
 
     plan = RunPlan(target_kind="residues", residues="A:111", cluster=True, questions=[], summary="x")
-    args = build_parser().parse_args(to_argv(plan, "examples/181L.pdb", "runs/x"))
+    args = build_parser().parse_args(to_argv(plan, "tests/data/181L.pdb", "runs/x"))
     assert args.cluster and args.quantity != "stability"
 
 

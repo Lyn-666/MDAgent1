@@ -10,7 +10,7 @@ pytest.importorskip("anthropic")
 from mdagent.cli import build_parser  # noqa: E402
 from mdagent.llm import MODEL, RunPlan, ask, make_plan, pdb_summary, to_argv  # noqa: E402
 
-PDB = str(Path(__file__).resolve().parents[1] / "examples" / "181L.pdb")
+PDB = str(Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb")
 
 
 def _plan(**kw):

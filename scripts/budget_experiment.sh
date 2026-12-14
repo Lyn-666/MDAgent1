@@ -39,7 +39,8 @@ case "$SYSTEM" in
     COMMON="--pdb structures/1UBQ.pdb --uniprot P0CG48 --termini charged"
     RESIDUES="A:16,A:32,A:63,A:26" ;;
   181L)
-    COMMON="--pdb examples/181L.pdb --accept-problems"
+    [ -e structures/181L.pdb ] || python -m mdagent fetch 181L
+    COMMON="--pdb structures/181L.pdb --accept-problems"
     RESIDUES="A:80,A:135,A:162,A:111" ;;
   *) echo "Unknown protein $SYSTEM. Choose 1UBQ or 181L."; exit 2 ;;
 esac

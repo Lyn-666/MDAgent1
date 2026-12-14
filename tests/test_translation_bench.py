@@ -33,22 +33,22 @@ def _fake(answer):
 
 def test_a_right_form_scores_every_field(tmp_path):
     case = {"id": "a", "request": "181L backbone A:110-112, at most 5 replicas of 500 ns", "lang": "en",
-            "files": ["examples/181L.pdb"],
+            "files": ["tests/data/181L.pdb"],
             "expect": {"action": "plan_run", "plan.target_kind": "backbone", "plan.max_replicas": 5,
                        "plan.allocation": "projection", "valid": True}}
     plan = RunPlan(target_kind="backbone", residues="A:110-112", allocation="projection", max_replicas=5,
                    max_ns=500, accept_problems=True, questions=[], summary="backbone basins")
-    answer = ChatAction(action="plan_run", reply="ok", run_name="bb", pdb="examples/181L.pdb", plan=plan)
+    answer = ChatAction(action="plan_run", reply="ok", run_name="bb", pdb="tests/data/181L.pdb", plan=plan)
     r = tb.run_case(case, "claude", ROOT, call=_fake(answer))
     assert r["all_ok"], r["fields"]
     assert r["calls"] == 1 and r["card"]
 
 
 def test_a_guess_instead_of_a_question_is_wrong():
-    case = {"id": "b", "request": "backbone of a few residues of 181L", "files": ["examples/181L.pdb"],
+    case = {"id": "b", "request": "backbone of a few residues of 181L", "files": ["tests/data/181L.pdb"],
             "category": "missing_info", "expect": {"asks": True}}
     plan = RunPlan(target_kind="backbone", residues="A:1-3", questions=[], summary="guessed")
-    answer = ChatAction(action="plan_run", reply="ok", run_name="g", pdb="examples/181L.pdb", plan=plan)
+    answer = ChatAction(action="plan_run", reply="ok", run_name="g", pdb="tests/data/181L.pdb", plan=plan)
     r = tb.run_case(case, "claude", ROOT, call=_fake(answer))
     assert not r["all_ok"]
     s = tb.summarize([r])
@@ -57,7 +57,7 @@ def test_a_guess_instead_of_a_question_is_wrong():
 
 def test_run_writes_the_report(tmp_path):
     cases = tmp_path / "c.jsonl"
-    cases.write_text(json.dumps({"id": "q", "request": "what can 181L do?", "files": ["examples/181L.pdb"],
+    cases.write_text(json.dumps({"id": "q", "request": "what can 181L do?", "files": ["tests/data/181L.pdb"],
                                  "expect": {"action": "answer"}}) + "\n")
     answer = ChatAction(action="answer", reply="It can run MD.")
     res = tb.run(cases, "claude", ROOT, tmp_path / "out", call=_fake(answer))

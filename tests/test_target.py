@@ -4,7 +4,7 @@ import pytest
 
 from mdagent.target import Target, parse_residue_spec, resolve_target
 
-PDB = Path(__file__).resolve().parents[1] / "examples" / "181L.pdb"
+PDB = Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb"
 
 
 def test_parse_residue_spec():

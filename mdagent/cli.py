@@ -2,13 +2,13 @@
 
 Examples:
   # Start. The agent decides how long to run, up to --max-ns per replica.
-  python -m mdagent run --pdb examples/181L.pdb --around-ligand BNZ --out runs/181L --accept-problems
+  python -m mdagent run --pdb-id 181L --around-ligand BNZ --out runs/181L --accept-problems
 
   # Continue a stopped run, or give a finished run a larger budget.
   python -m mdagent resume --run runs/181L --max-ns 40
 
   # Check protonation with PROPKA, use Amber ff19SB + OPC, 0.1 M KCl; build only.
-  python -m mdagent run --pdb examples/181L.pdb --around-ligand BNZ --out runs/181L_b --accept-problems \\
+  python -m mdagent run --pdb-id 181L --around-ligand BNZ --out runs/181L_b --accept-problems \\
       --check-protonation --forcefield amber19 --ion-conc 0.1 --cation K+ --setup-only
 
   # Run enhanced sampling longer: 30 ns per replica instead of 20.

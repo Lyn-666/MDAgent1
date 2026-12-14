@@ -100,4 +100,4 @@ Each run is in `runs/<name>/`: `report.en.md`, `report.zh.md`, `protein.pdb`, tr
 
 ## More
 
-[TESTING.md](TESTING.md) (beta testing) · [docs/developer.md](docs/developer.md) (options, algorithms, validation) · MIT License
+[case_studies/](case_studies/) (real runs, one folder per case) · [TESTING.md](TESTING.md) (beta testing) · [docs/developer.md](docs/developer.md) (options, algorithms, validation) · MIT License

@@ -21,7 +21,7 @@ def test_distance_specs_are_read_and_checked():
     for bad in ["A:88:OH A:111:CG1@0.6", "A:88:OH-A:111:CG1", "A:88:OH-A:111:CG1@60"]:
         with pytest.raises(ValueError):
             DistanceSpec.parse(bad)
-    top = md.load_topology(str(REPO / "examples" / "181L.pdb"))
+    top = md.load_topology(str(REPO / "tests" / "data" / "181L.pdb"))
     assert len(distance_atoms(top, [s])) == 1
     with pytest.raises(ValueError, match="not in the structure"):
         distance_atoms(top, [DistanceSpec.parse("A:88:XX-A:111:CG1@0.6")])
@@ -68,7 +68,7 @@ def test_distances_are_judged_like_side_chains():
 def test_command_line_checks_the_distance_atoms_before_building(tmp_path, capsys):
     from mdagent.cli import main
 
-    base = ["run", "--pdb", str(REPO / "examples" / "181L.pdb"), "--out", str(tmp_path / "r"), "--accept-problems"]
+    base = ["run", "--pdb", str(REPO / "tests" / "data" / "181L.pdb"), "--out", str(tmp_path / "r"), "--accept-problems"]
     assert main(base) == 2 and "--residues or --around-ligand" in capsys.readouterr().err
     assert main(base + ["--distances", "A:88:XX-A:111:CG1@0.6"]) == 2
     assert "A:88:XX is not in the structure" in capsys.readouterr().err

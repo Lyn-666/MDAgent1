@@ -25,7 +25,7 @@ def _texts(result, level):
 
 
 def test_181l_has_differences_without_explanation(root):
-    r = check_structure(REPO / "examples" / "181L.pdb", root=root)
+    r = check_structure(REPO / "tests" / "data" / "181L.pdb", root=root)
     assert not r.clean
     assert any("R12G" in t and "I137R" in t for t in _texts(r, "problem"))
     assert any("C54T (conflict)" in t and "L99A (conflict)" in t for t in _texts(r, "note"))
@@ -119,7 +119,7 @@ def test_report_uses_project_relative_path_and_explains_caps(root, tmp_path):
 def test_cap_ends_follow_the_reference_sequence(root):
     assert check_structure(DATA / "4HJO.pdb", root=root).cap_ends == {"A": (True, True)}       # Kinase domain only.
     assert check_structure(DATA / "4OBE.pdb", chains=["A"], root=root).cap_ends == {"A": (False, True)}
-    r = check_structure(REPO / "examples" / "181L.pdb", root=root)
+    r = check_structure(REPO / "tests" / "data" / "181L.pdb", root=root)
     assert r.cap_ends == {"A": (False, True)}   # Starts at Met1; residues 163-164 are missing.
     assert any("covers residues 1-162 of the 164-residue reference" in t for t in _texts(r, "note"))
 
@@ -136,7 +136,7 @@ def test_without_a_usable_reference_nothing_is_removed(root):
 
     for fetch, words in [(inactive, "no longer active: it was split into P0CG47, P0CG48"),
                          (offline, "could not download")]:
-        r = check_structure(REPO / "examples" / "181L.pdb", root=root, fetch=fetch)
+        r = check_structure(REPO / "tests" / "data" / "181L.pdb", root=root, fetch=fetch)
         assert r.remove_residues == []
         problems = _texts(r, "problem")
         assert any(words in t for t in problems) and not any("tag" in t for t in _texts(r, "note"))
@@ -144,7 +144,7 @@ def test_without_a_usable_reference_nothing_is_removed(root):
 
 def test_uniprot_option_replaces_the_files_reference(root):
     # 181L names P00720; giving another entry must use it (here it does not fit, so differences appear).
-    r = check_structure(REPO / "examples" / "181L.pdb", root=root, uniprot="P01116")
+    r = check_structure(REPO / "tests" / "data" / "181L.pdb", root=root, uniprot="P01116")
     assert any("UniProt P01116" in t for t in _texts(r, "problem") + _texts(r, "note"))
 
 

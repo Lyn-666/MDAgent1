@@ -86,7 +86,7 @@ def test_fixed_residues_are_not_judged_and_get_no_enhanced_sampling():
     from mdagent.agent import LoopSettings, decide
     from mdagent.diagnose import diagnose_trajectories
 
-    t = md.load(str(Path(__file__).resolve().parents[1] / "examples" / "181L.pdb"))
+    t = md.load(str(Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb"))
     target = [("A", 37), ("A", 111), ("A", 114)]           # PRO37, VAL111, PHE114 (pretend it is fixed).
     reports = diagnose_trajectories([t, t], target, 20.0, fixed={("A", 114): "held"})
     by_res = {r.resseq: r for r in reports}

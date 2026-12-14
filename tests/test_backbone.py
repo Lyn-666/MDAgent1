@@ -219,7 +219,7 @@ def test_the_chat_form_turns_a_backbone_request_into_a_run():
 
     plan = RunPlan(target_kind="backbone", residues="A:110-112", replicas=3, max_replicas=8, max_ns=50.0,
                    allow="stop_early,add_replicas", questions=[], summary="s")
-    argv = to_argv(plan, "examples/181L.pdb", "runs/x")
+    argv = to_argv(plan, "tests/data/181L.pdb", "runs/x")
     args = build_parser().parse_args(argv)
     assert args.quantity == "backbone" and args.residues == "A:110-112"
     assert args.max_replicas == 8 and args.max_ns == 50 and args.allow == "stop_early,add_replicas"

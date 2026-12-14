@@ -58,7 +58,7 @@ def _backbone_run(tmp_path, n_replicas=3, frames=20):
     from mdagent.agent import Goal, LoopSettings, RunState
     from mdagent.simulate import MDSettings
 
-    t = md.load("examples/181L.pdb")
+    t = md.load("tests/data/181L.pdb")
     part = t.atom_slice([a.index for a in t.topology.atoms
                          if a.residue.chain.chain_id == "A" and 50 <= a.residue.resSeq <= 54])
     part.save_pdb(str(tmp_path / "protein.pdb"))

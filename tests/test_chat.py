@@ -27,8 +27,8 @@ SLEEPER = [sys.executable, "-c", "import time; print('Round 1: running 2 replica
 
 @pytest.fixture
 def project(tmp_path):
-    (tmp_path / "examples").mkdir()
-    shutil.copy(REPO / "examples" / "181L.pdb", tmp_path / "examples" / "181L.pdb")
+    (tmp_path / "structures").mkdir()
+    shutil.copy(REPO / "tests" / "data" / "181L.pdb", tmp_path / "structures" / "181L.pdb")
     (tmp_path / "structures" / "uniprot").mkdir(parents=True)   # UniProt sequences, so tests run offline.
     for f in (REPO / "tests" / "data" / "uniprot").glob("*.fasta"):
         shutil.copy(f, tmp_path / "structures" / "uniprot" / f.name)
@@ -138,14 +138,14 @@ def _assistant(project, action):
 
 def test_plan_becomes_a_start_card_and_runs_only_after_confirm(project):
     action = ChatAction(action="plan_run", reply="I will run it.", run_name="Dev Test",
-                        pdb="examples/181L.pdb", plan=_plan(max_ns=0.3))
+                        pdb="structures/181L.pdb", plan=_plan(max_ns=0.3))
     a = _assistant(project, action)
     started = []
     a.runs.launch = lambda name, argv, **kw: started.append((name, argv)) or 123
     r = a.message("amber, benzene pocket, development test")
     card = r["card"]
     assert card["kind"] == "start" and card["name"] == "dev-test"
-    assert card["argv"][:5] == ["run", "--pdb", "examples/181L.pdb", "--out", "runs/dev-test"]
+    assert card["argv"][:5] == ["run", "--pdb", "structures/181L.pdb", "--out", "runs/dev-test"]
     assert started == []                                 # Nothing runs before the click.
     assert "已在后台开始" in a.confirm(card["id"])
     assert started and started[0][0] == "dev-test"
@@ -167,11 +167,11 @@ def test_prompt_contains_files_and_runs(project):
 
     a = Assistant(root=project, backend="claude", runs=Runs(project), call=call)
     a.message("what can I simulate?")
-    assert "examples/181L.pdb" in seen["prompt"] and "BNZ x1" in seen["prompt"]
+    assert "structures/181L.pdb" in seen["prompt"] and "BNZ x1" in seen["prompt"]
 
 
 def test_questions_and_bad_proposals_give_no_card(project):
-    q = ChatAction(action="plan_run", reply="Which ligand?", run_name="x", pdb="examples/181L.pdb",
+    q = ChatAction(action="plan_run", reply="Which ligand?", run_name="x", pdb="structures/181L.pdb",
                    plan=_plan(questions=["Which ligand?"]))
     assert _assistant(project, q).message("atp pocket")["card"] is None
     missing = ChatAction(action="plan_run", reply="ok", run_name="x", pdb="nope.pdb", plan=_plan())
@@ -208,7 +208,7 @@ def test_web_server(project):
 
 
 def test_conversations_keep_cases_apart(project):
-    plan = ChatAction(action="plan_run", reply="ok", run_name="case-a", pdb="examples/181L.pdb", plan=_plan())
+    plan = ChatAction(action="plan_run", reply="ok", run_name="case-a", pdb="structures/181L.pdb", plan=_plan())
     a = _assistant(project, plan)
     a.runs.launch = lambda name, argv, **kw: 1
     r = a.message("case A")
@@ -242,7 +242,7 @@ def test_pdb_id_is_downloaded_then_the_model_is_asked_again(project, monkeypatch
         def __exit__(self, *a): return False
         def read(self): return self.data
 
-    pdb_text = (REPO / "examples" / "181L.pdb").read_bytes()
+    pdb_text = (REPO / "tests" / "data" / "181L.pdb").read_bytes()
     urls = []
     monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda url, timeout: urls.append(url) or Response(pdb_text))
     prompts = []
@@ -283,12 +283,12 @@ def test_fetch_rejects_bad_ids_and_reports_missing_entries(tmp_path):
 
 
 def test_structure_problems_give_no_card_until_accepted(project):
-    plan = ChatAction(action="plan_run", reply="ok", run_name="t4", pdb="examples/181L.pdb",
+    plan = ChatAction(action="plan_run", reply="ok", run_name="t4", pdb="structures/181L.pdb",
                       plan=_plan(accept_problems=None))
     r = _assistant(project, plan).message("181L, benzene pocket", lang="en")
     assert r["card"] is None
     assert "structure check found problems" in r["reply"] and "R12G" in r["reply"]
-    ok = ChatAction(action="plan_run", reply="ok", run_name="t4", pdb="examples/181L.pdb", plan=_plan())
+    ok = ChatAction(action="plan_run", reply="ok", run_name="t4", pdb="structures/181L.pdb", plan=_plan())
     r = _assistant(project, ok).message("go on anyway", lang="en")
     assert r["card"] and "--accept-problems" in r["card"]["argv"] and "R12G" in r["card"]["check"]
 
@@ -355,7 +355,7 @@ def test_start_message_and_prompt_name_the_folder(project):
 
     def call(backend, system, prompt, model):
         seen["prompt"] = prompt
-        return ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="examples/181L.pdb", plan=_plan())
+        return ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="structures/181L.pdb", plan=_plan())
 
     a = Assistant(root=project, backend="claude", runs=Runs(project), call=call)
     a.runs.launch = lambda name, argv, **kw: 123
@@ -424,7 +424,7 @@ def test_user_can_choose_the_save_folder(project, tmp_path_factory, monkeypatch)
     elsewhere = tmp_path_factory.mktemp("data")
     monkeypatch.setenv("HOME", str(elsewhere))
     monkeypatch.setenv("USERPROFILE", str(elsewhere))               # what ~ means on Windows
-    action = ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="examples/181L.pdb", plan=_plan(),
+    action = ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="structures/181L.pdb", plan=_plan(),
                         save_dir="~/md_results")
     a = _assistant(project, action)
     launched = []
@@ -436,7 +436,7 @@ def test_user_can_choose_the_save_folder(project, tmp_path_factory, monkeypatch)
     msg = a.confirm(card["id"])
     link = project / "runs" / "dev"
     assert target.is_dir() and link.is_dir() and link.resolve() == target.resolve()   # a junction on Windows
-    assert launched[0][:5] == ["run", "--pdb", "examples/181L.pdb", "--out", "runs/dev"]
+    assert launched[0][:5] == ["run", "--pdb", "structures/181L.pdb", "--out", "runs/dev"]
     assert str(target.resolve()) in msg                             # The start message names the real folder.
     (target / "run.json").write_text("{}")
     (target / "protein.pdb").write_text("ATOM\n")
@@ -448,7 +448,7 @@ def test_a_save_folder_with_files_is_refused(project, tmp_path_factory):
     base = tmp_path_factory.mktemp("busy")
     (base / "dev").mkdir()
     (base / "dev" / "old.dcd").write_text("x")
-    action = ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="examples/181L.pdb", plan=_plan(),
+    action = ChatAction(action="plan_run", reply="ok", run_name="dev", pdb="structures/181L.pdb", plan=_plan(),
                         save_dir=str(base))
     r = _assistant(project, action).message("run it")
     assert r["card"] is None and "已经有文件" in r["reply"]
@@ -456,12 +456,12 @@ def test_a_save_folder_with_files_is_refused(project, tmp_path_factory):
 
 def test_a_distance_request_becomes_a_distance_run(project):
     plan = _plan(target_kind="distance", ligand=None, distances="A:88:OH-A:111:CG1@0.6")
-    a = _assistant(project, ChatAction(action="plan_run", reply="ok", run_name="gate", pdb="examples/181L.pdb",
+    a = _assistant(project, ChatAction(action="plan_run", reply="ok", run_name="gate", pdb="structures/181L.pdb",
                                        plan=plan))
     card = a.message("how often is Tyr88 OH near Val111?")["card"]
     assert card["argv"][5:9] == ["--quantity", "distance", "--distances", "A:88:OH-A:111:CG1@0.6"]
     bad = _plan(target_kind="distance", ligand=None, distances="A:88:XX-A:111:CG1@0.6")
-    r = _assistant(project, ChatAction(action="plan_run", reply="ok", run_name="g2", pdb="examples/181L.pdb",
+    r = _assistant(project, ChatAction(action="plan_run", reply="ok", run_name="g2", pdb="structures/181L.pdb",
                                        plan=bad)).message("x")
     assert r["card"] is None and "A:88:XX is not in the structure" in r["reply"]
 
@@ -559,7 +559,7 @@ def test_is_local():
 
 def test_two_processes_share_one_conversation(project):
     """The web server and a terminal chat are two processes with their own Assistant; both read the same files."""
-    action = ChatAction(action="plan_run", reply="I will run it.", run_name="shared", pdb="examples/181L.pdb",
+    action = ChatAction(action="plan_run", reply="I will run it.", run_name="shared", pdb="structures/181L.pdb",
                         plan=_plan(max_ns=0.3))
     web = _assistant(project, action)
     term = _assistant(project, ChatAction(action="answer", reply="from the terminal"))
@@ -577,7 +577,7 @@ def test_two_processes_share_one_conversation(project):
 
 
 def test_a_declined_or_old_proposal_cannot_be_confirmed(project, monkeypatch):
-    action = ChatAction(action="plan_run", reply="ok", run_name="old", pdb="examples/181L.pdb", plan=_plan())
+    action = ChatAction(action="plan_run", reply="ok", run_name="old", pdb="structures/181L.pdb", plan=_plan())
     a = _assistant(project, action)
     a.runs.launch = lambda *args, **kw: pytest.fail("must not start")
     r = a.message("run it")
@@ -590,7 +590,7 @@ def test_a_declined_or_old_proposal_cannot_be_confirmed(project, monkeypatch):
 
 
 def test_page_gets_only_new_entries_and_answered_cards(project):
-    action = ChatAction(action="plan_run", reply="ok", run_name="poll", pdb="examples/181L.pdb", plan=_plan())
+    action = ChatAction(action="plan_run", reply="ok", run_name="poll", pdb="structures/181L.pdb", plan=_plan())
     a = _assistant(project, action)
     a.runs.launch = lambda *args, **kw: 1
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(a))

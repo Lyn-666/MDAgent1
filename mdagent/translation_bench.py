@@ -7,7 +7,7 @@ fresh project folder per request, `chat.Assistant.message`, and the same checks 
 Cases are JSON lines, written by people who did not develop Auto-MD:
 
     {"id": "c01", "request": "...", "lang": "zh", "category": "complete",
-     "files": ["examples/181L.pdb"],
+     "files": ["tests/data/181L.pdb"],
      "expect": {"action": "plan_run", "plan.target_kind": "backbone", "plan.allocation": "projection",
                 "plan.allow": "stop_early,add_replicas", "valid": true}}
 

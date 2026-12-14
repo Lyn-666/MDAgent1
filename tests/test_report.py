@@ -7,7 +7,7 @@ def _run(tmp_path, name, plain_pop=0.70, plain_se=0.02, enh=True, verdict="reach
     run = tmp_path / name
     (run / "enhanced").mkdir(parents=True)
     (run / "run.json").write_text(json.dumps({
-        "pdb": "examples/181L.pdb", "target_description": "residues within 5 Å of BNZ", "n_replicas": 3,
+        "pdb": "tests/data/181L.pdb", "target_description": "residues within 5 Å of BNZ", "n_replicas": 3,
         "rounds_ns": [1.0, 5.0], "md": {"temperature_k": 300.0, "equilibration_ps": 600.0},
         "loop": {"first_ns": 1.0, "extend_ns": 5.0, "max_ns": 20.0},
         "setup": {"forcefield": "charmm36m", "ph": 7.0, "ion_conc_molar": 0.15, "cation": "Na+",

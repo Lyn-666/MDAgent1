@@ -36,7 +36,7 @@ def test_ions_box_and_report():
 
 
 def test_manual_protonation_choice():
-    pdb = Path(__file__).resolve().parents[1] / "examples" / "181L.pdb"
+    pdb = Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb"
     b = build_system(pdb, SetupOptions(protonation={"A:70": "ASH"}, **FAST))
     asp = next(r for r in b.topology.residues() if r.id == "70")
     assert asp.name == "ASP" and any(a.name == "HD2" for a in asp.atoms())  # Neutral Asp.
@@ -64,7 +64,7 @@ def test_gap_without_seqres_is_reported_as_chain_break():
 
 @pytest.mark.slow
 def test_propka_marks_his31_charged_in_t4_lysozyme():
-    pdb = Path(__file__).resolve().parents[1] / "examples" / "181L.pdb"
+    pdb = Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb"
     b = build_system(pdb, SetupOptions(check_protonation=True, **FAST))
     his = next(r for r in b.topology.residues() if r.name == "HIS")
     assert {"HD1", "HE2"} <= {a.name for a in his.atoms()}  # HIP: protons on both nitrogens.
@@ -100,7 +100,7 @@ def test_terminal_caps_build_with_both_force_fields(ff):
 
 
 def test_termini_auto_caps_only_ends_that_continue():
-    pdb = Path(__file__).resolve().parents[1] / "examples" / "181L.pdb"
+    pdb = Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb"
     b = build_system(pdb, SetupOptions(**FAST), cap_ends={"A": (False, True)})
     res = [r for r in b.topology.residues() if r.name not in ("HOH", "NA", "CL")]
     assert res[0].name == "MET" and res[-1].name == "NME"

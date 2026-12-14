@@ -143,7 +143,7 @@ def _fake_run(tmp_path, n_replicas=4, n_frames=40, hold=10, distances=None):
 
     run = tmp_path / "pool"
     run.mkdir(parents=True)
-    template = md.load("examples/181L.pdb")
+    template = md.load("tests/data/181L.pdb")
     val = [r for r in template.topology.residues if r.name == "VAL"][0]
     one = template.atom_slice([a.index for a in val.atoms])
     names = [a.name for a in one.topology.atoms]
@@ -169,7 +169,7 @@ def _fake_run(tmp_path, n_replicas=4, n_frames=40, hold=10, distances=None):
         xyz = np.stack([frames[60.0 if (k // hold + i) % 2 == 0 else 180.0] for k in range(n_frames)])
         md.Trajectory(xyz, one.topology).save_dcd(str(run / f"replica_{i}_part000.dcd"))
     quantity = "distance_states" if distances else "chi1_populations"
-    state = RunState(pdb="examples/181L.pdb", target_description="one valine", target=[("A", val.resSeq)],
+    state = RunState(pdb="tests/data/181L.pdb", target_description="one valine", target=[("A", val.resSeq)],
                      n_replicas=n_replicas, base_seed=0, md=MDSettings(save_interval_ps=5.0),
                      loop=LoopSettings(), rounds_ns=[n_frames * 0.005], distances=distances or [],
                      goal={"quantity": quantity, "precision": 0.05})
