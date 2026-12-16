@@ -2,7 +2,8 @@
 
 These five cases are the real-MD test of Auto-MD. The plan they follow is section 5 of
 [../docs/preregistration.md](../docs/preregistration.md), which is binding: do not change a system, a sentence or a
-criterion. Each case folder holds its own page with the sentence to type, the control run and what to collect.
+criterion. Each case folder holds its own page: it starts with the prompt to send, word for word, and then gives
+the control run and what to collect.
 
 | Case | Folder | System | GPU time, rough |
 |---|---|---|---|
@@ -34,7 +35,7 @@ the cases run. `git status` will say so; ignore it.
 
 ## Running one case
 
-Start the chat and type the case's sentence, exactly as its page gives it:
+Start the chat and send the prompt from the case's page, copied word for word out of its box:
 
 ```bash
 python -m mdagent start      # or: mdagent start

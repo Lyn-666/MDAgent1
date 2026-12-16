@@ -17,7 +17,8 @@ To repeat a case, run `mdagent start` and type the sentence from its folder.
 These five are the real-MD test of Auto-MD, fixed in section 5 of
 [../docs/preregistration.md](../docs/preregistration.md) and frozen with the git tag `paper-freeze-1`. Each system
 is one that other groups have already simulated and measured. Start with
-[HOW_TO_RUN.md](HOW_TO_RUN.md); each folder holds the sentence to type, the control run and the pass criteria.
+[HOW_TO_RUN.md](HOW_TO_RUN.md); each folder's page begins with the prompt to send, and then gives the control run
+and the pass criteria.
 
 | Case | Folder | What it tests | System |
 |---|---|---|---|

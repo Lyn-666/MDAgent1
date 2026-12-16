@@ -1,46 +1,48 @@
-# Case 5: alanine dipeptide with adaptive sampling (populations from a Markov state model)
+# Case 5: alanine dipeptide with adaptive sampling — the prompt to send
 
-**What this case tests:** that restarting replicas from rarely visited conformations measures a rare basin better
-than letting each replica continue its own trajectory, at the same compute. Plan: section 5, case 5 of
-[../../docs/preregistration.md](../../docs/preregistration.md).
+Adaptive sampling. Restarting replicas from rarely visited conformations should measure a rare basin better than
+letting each replica continue its own trajectory, at the same compute.
+Plan: section 5, case 5 of [../../docs/preregistration.md](../../docs/preregistration.md).
 
-**System:** the alanine dipeptide, Ac-A-NH2, built from its sequence. The alanine is chain A, residue 1 (the caps
-get no number). Measured: its Ramachandran basin populations, with Auto-MD's default regions (alpha_R, beta
-including PPII, alpha_L, other).
+## First, once per environment
 
-**Why this system:** the alanine dipeptide is the standard first system of adaptive sampling, including the
-AdaptivePy paper whose code Auto-MD uses (Nadeem et al., J. Chem. Theory Comput. 2026,
-[doi:10.1021/acs.jctc.5c01204](https://doi.org/10.1021/acs.jctc.5c01204), which applies all nine seed-selection
-policies to alanine dipeptide and chignolin; see also Kleiman 2023,
-[doi:10.1021/acs.jpcb.3c04160](https://doi.org/10.1021/acs.jpcb.3c04160)). Its alpha_L basin holds a few percent of
-the population and is entered rarely, which is exactly what restarting from rarely visited states should help, and
-a long plain MD run on so small a system is cheap, so the control is affordable.
-
-**Note on the plan:** an adaptive run is a **fixed plan in rounds** (3 replicas, at most 20 ns each by default),
-not the projection allocation, because Auto-MD's projection does not cover restarts from chosen frames. The chat
-fills this in by itself.
-
-**Note on the analysis:** because the segments start from chosen conformations, the time spent in each basin is
-biased, so the basin populations come from a Markov state model of the segments. The transition rates, dwell times
-and the phi/psi free-energy surface are **not** estimated in an adaptive run, and the report says so; plain MD
-gives those.
-
-## Step 1. The Auto-MD run
-
-Adaptive sampling needs its optional package once per environment:
+Adaptive sampling needs its optional package:
 
 ```bash
 pip install adaptivepy-sampling
 ```
 
-`mdagent start`, then type this sentence, exactly:
+## Send this
 
-> Build the peptide Ac-A-NH2 and give the Ramachandran basin populations of its alanine with adaptive sampling.
+Start the chat (`mdagent start`), then send the text in the box below. Send it as one message, word for word; it
+is the whole prompt, so do not add to it.
 
-**Before you confirm, check the plan shows:** the sequence Ac-A-NH2, `rama:A:1`, and adaptive sampling. Name the
-run `case5_automd`.
+```text
+Build the peptide Ac-A-NH2 and give the Ramachandran basin populations of its alanine with adaptive sampling.
+```
 
-## Step 2. The control run
+The sentence is fixed by the preregistration and may not be reworded.
+
+If the chat asks a question before it shows a plan, answer with the default it proposes, and write the question and
+your answer into the result below.
+
+## Check the plan before you confirm
+
+Confirm only when the plan card shows:
+
+- the sequence Ac-A-NH2 and the item `rama:A:1` (the alanine; the caps get no number);
+- adaptive sampling;
+- a fixed plan in rounds, 3 replicas of at most 20 ns each. That is correct here: Auto-MD's projection allocation
+  does not cover restarts from chosen frames, so the chat fills in rounds by itself.
+
+Set the run name to `case5_automd`, confirm, and leave it running.
+
+**What the report will and will not contain:** because the segments start from chosen conformations, the time spent
+in each basin is biased, so the basin populations come from a Markov state model of the segments. The transition
+rates, dwell times and the phi/psi free-energy surface are **not** estimated in an adaptive run, and the report says
+so; plain MD gives those.
+
+## Then run the control
 
 The control is plain MD with the **same replicas and the same length per replica** as the Auto-MD run, each replica
 continuing its own trajectory. Read both numbers from the Auto-MD report (**N** replicas of **L** ns).
@@ -54,7 +56,7 @@ python -m mdagent run \
   --seed 2 --out runs/case5_control
 ```
 
-## Step 3. Compare
+## Collect
 
 ```bash
 python -m mdagent compare --run runs/case5_automd --reference runs/case5_control | tee case_studies/case5-ala-dipeptide-adaptive/compare.txt
@@ -69,6 +71,20 @@ Auto-MD measured.
 
 **Also report:** what `compare` says about the two runs, and how often each run entered alpha_L (the report's
 transition counts per replica, and for the control its dwell times).
+
+## Why this system
+
+The system is the alanine dipeptide, Ac-A-NH2, built from its sequence. The alanine is chain A, residue 1.
+Measured: its Ramachandran basin populations, with Auto-MD's default regions (alpha_R, beta including PPII,
+alpha_L, other).
+
+The alanine dipeptide is the standard first system of adaptive sampling, including the AdaptivePy paper whose code
+Auto-MD uses (Nadeem et al., J. Chem. Theory Comput. 2026,
+[doi:10.1021/acs.jctc.5c01204](https://doi.org/10.1021/acs.jctc.5c01204), which applies all nine seed-selection
+policies to alanine dipeptide and chignolin; see also Kleiman 2023,
+[doi:10.1021/acs.jpcb.3c04160](https://doi.org/10.1021/acs.jpcb.3c04160)). Its alpha_L basin holds a few percent of
+the population and is entered rarely, which is exactly what restarting from rarely visited states should help, and
+a long plain MD run on so small a system is cheap, so the control is affordable.
 
 ## Result
 

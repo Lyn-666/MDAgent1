@@ -1,30 +1,34 @@
-# Case 2: (AAQAA)3 helicity (plain MD, replicas disagree — Auto-MD should add replicas)
+# Case 2: (AAQAA)3 helicity — the prompt to send
 
-**What this case tests:** that when independent replicas give different answers, Auto-MD adds replicas instead of
-making the ones it has longer. Plan: section 5, case 2 of
-[../../docs/preregistration.md](../../docs/preregistration.md).
+Plain MD where the replicas disagree. Auto-MD should add replicas instead of making the ones it has longer.
+Plan: section 5, case 2 of [../../docs/preregistration.md](../../docs/preregistration.md).
 
-**System:** the peptide Ac-AAQAAAAQAAAAQAA-NH2 ((AAQAA)3), built from its sequence and started as a helix.
-Residues are chain A, numbered 1 to 15. Measured: the helix / strand / coil population of each residue (DSSP; the
-chain ends are left out, because DSSP cannot assign them).
+## Send this
 
-**Why this system:** (AAQAA)3 is the benchmark of the helix-coil balance and appears in the CHARMM36m paper itself
-(Huang et al., Nat. Methods 2017, 14, 71, [doi:10.1038/nmeth.4067](https://doi.org/10.1038/nmeth.4067)) and in
-later force-field work (Gong 2024, [doi:10.1021/acs.jpcb.4c01657](https://doi.org/10.1021/acs.jpcb.4c01657);
-Matsubara 2022, [doi:10.3390/molecules27175726](https://doi.org/10.3390/molecules27175726)). Helix formation and
-loss take tens of nanoseconds, so replicas that all start from the same helix lose it at different times and
-disagree, which is the situation this case is for.
+Start the chat (`mdagent start`), then send the text in the box below. Send it as one message, word for word; it
+is the whole prompt, so do not add to it.
 
-## Step 1. The Auto-MD run
+```text
+Build the peptide Ac-AAQAAAAQAAAAQAA-NH2 as a helix and measure how often each residue is helical.
+```
 
-`mdagent start`, then type this sentence, exactly:
+The sentence is fixed by the preregistration and may not be reworded.
 
-> Build the peptide Ac-AAQAAAAQAAAAQAA-NH2 as a helix and measure how often each residue is helical.
+If the chat asks a question before it shows a plan, answer with the default it proposes, and write the question and
+your answer into the result below.
 
-**Before you confirm, check the plan shows:** the sequence, a helical start, helix / strand / coil per residue
-(secondary structure), and that Auto-MD plans the replicas and the length itself. Name the run `case2_automd`.
+## Check the plan before you confirm
 
-## Step 2. The control run
+Confirm only when the plan card shows:
+
+- the sequence Ac-AAQAAAAQAAAAQAA-NH2 and a helical start;
+- helix / strand / coil per residue (secondary structure, DSSP);
+- that Auto-MD plans the number of replicas and the length itself (projection);
+- the defaults everywhere else (CHARMM36m, 300 K, 0.15 M NaCl, pH 7, 1.0 nm cubic box, precision 0.05).
+
+Set the run name to `case2_automd`, confirm, and leave it running.
+
+## Then run the control
 
 Read `compute_ns` from the Auto-MD report. Call it **C**. The control uses 8 replicas and at least 4 C of
 production:
@@ -40,7 +44,7 @@ python -m mdagent run \
   --seed 2 --out runs/case2_control
 ```
 
-## Step 3. Compare
+## Collect
 
 ```bash
 python -m mdagent compare --run runs/case2_automd --reference runs/case2_control | tee case_studies/case2-aaqaa-helix/compare.txt
@@ -60,6 +64,19 @@ python -c "import json;print([a for a in json.load(open('runs/case2_automd/run.j
 says **insufficient evidence** with a reason that comes from the data.
 
 **The case fails** if Auto-MD stops with "target reached" and `compare` does not agree: that is a wrong stop.
+
+## Why this system
+
+The peptide is Ac-AAQAAAAQAAAAQAA-NH2 ((AAQAA)3), built from its sequence and started as a helix. Its residues are
+chain A, numbered 1 to 15. Measured: the helix / strand / coil population of each residue (DSSP; the chain ends are
+left out, because DSSP cannot assign them).
+
+(AAQAA)3 is the benchmark of the helix-coil balance and appears in the CHARMM36m paper itself (Huang et al., Nat.
+Methods 2017, 14, 71, [doi:10.1038/nmeth.4067](https://doi.org/10.1038/nmeth.4067)) and in later force-field work
+(Gong 2024, [doi:10.1021/acs.jpcb.4c01657](https://doi.org/10.1021/acs.jpcb.4c01657); Matsubara 2022,
+[doi:10.3390/molecules27175726](https://doi.org/10.3390/molecules27175726)). Helix formation and loss take tens of
+nanoseconds, so replicas that all start from the same helix lose it at different times and disagree, which is the
+situation this case is for.
 
 ## Result
 
