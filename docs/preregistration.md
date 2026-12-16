@@ -1,9 +1,10 @@
-# Auto-MD: preregistration of the evaluation (draft)
+# Auto-MD: preregistration of the evaluation
 
-**Status: draft, waiting for the user's confirmation (2026-12-16).** This plan becomes binding when the rules are
-frozen with the git tag `paper-freeze-1` (section 8). After that tag, the code and every number below stay fixed until
-the held-out synthetic test and the five case studies are done. If a bug is found after the freeze, fix it, make a new
-tag, run everything again, and report both runs.
+**Status: binding since 2026-12-16.** The user confirmed the fixed settings of section 3 and the systems, sentences
+and pass criteria of section 5 on 2026-12-16, all tests passed (439 of 439), and this commit carries the git tag
+`paper-freeze-1`. From here the code and every number below stay fixed until the held-out synthetic test and the five
+case studies are done. If a bug is found after the freeze, fix it, make a new tag, run everything again, and report
+both runs.
 
 ## 1. Claims
 
@@ -257,9 +258,10 @@ cases still have to be written by testers.
 ## 8. Freeze
 
 In this order:
-1. The user confirms the values of section 3 and the systems, sentences and criteria of section 5.
-2. All tests pass (`pytest -q tests`) on the commit to be frozen.
+1. The user confirms the values of section 3 and the systems, sentences and criteria of section 5. **Done 2026-12-16.**
+2. All tests pass (`pytest -q tests`) on the commit to be frozen. **Done 2026-12-16: 439 passed.**
 3. The tag `paper-freeze-1` is made on that commit of `main` and pushed. Its commit hash is quoted in the paper.
+   **Done 2026-12-16;** read the hash with `git rev-list -n 1 paper-freeze-1`.
 4. The held-out synthetic test of section 4 runs with `--heldout-commit` set to that hash.
 5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-1`). Case 4 runs after case 3.
    The order of the others is free.
