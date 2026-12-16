@@ -11,3 +11,21 @@ Real runs of Auto-MD on a GPU (RTX 4090). Each folder is one case: the sentence 
 | [1ubq-side-chains](1ubq-side-chains/) | Side chains and salt bridges of ubiquitin | All 10 stop decisions correct |
 
 To repeat a case, run `mdagent start` and type the sentence from its folder.
+
+## The five test case studies (planned, not run yet)
+
+These five are the real-MD test of Auto-MD, fixed in section 5 of
+[../docs/preregistration.md](../docs/preregistration.md) and frozen with the git tag `paper-freeze-1`. Each system
+is one that other groups have already simulated and measured. Start with
+[HOW_TO_RUN.md](HOW_TO_RUN.md); each folder holds the sentence to type, the control run and the pass criteria.
+
+| Case | Folder | What it tests | System |
+|---|---|---|---|
+| 1 | [case1-ala5-basins](case1-ala5-basins/) | stops early and is still right | Ala5 peptide, backbone basins (Graf 2007 J couplings) |
+| 2 | [case2-aaqaa-helix](case2-aaqaa-helix/) | adds replicas when they disagree | (AAQAA)3 helicity (the CHARMM36m benchmark) |
+| 3 | [case3-ubiquitin-turn](case3-ubiquitin-turn/) | says "insufficient evidence", early and with a reason | ubiquitin Asp52-Gly53 turn (NMR 13-15 us) |
+| 4 | [case4-t4l-val111](case4-t4l-val111/) | switches to metadynamics and answers | T4 lysozyme L99A apo (4W51), Val111 chi1 |
+| 5 | [case5-ala-dipeptide-adaptive](case5-ala-dipeptide-adaptive/) | adaptive restarts beat plain MD at equal compute | alanine dipeptide (the AdaptivePy system) |
+
+Cases 1 to 3 and 5 compare Auto-MD with a longer or equal plain MD run of the user's own; case 3 has no control,
+because no affordable run can answer it. The cases are independent and can run on different computers.
