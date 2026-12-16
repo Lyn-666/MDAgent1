@@ -262,7 +262,9 @@ In this order:
 2. All tests pass (`pytest -q tests`) on the commit to be frozen. **Done 2026-12-16: 439 passed.**
 3. The tag `paper-freeze-1` is made on that commit of `main` and pushed. Its commit hash is quoted in the paper.
    **Done 2026-12-16;** read the hash with `git rev-list -n 1 paper-freeze-1`.
-4. The held-out synthetic test of section 4 runs with `--heldout-commit` set to that hash.
+4. The held-out synthetic test of section 4 runs with `--heldout-commit` set to that hash. **Done 2026-12-16;**
+   the result is in [results_heldout_synthetic.md](results_heldout_synthetic.md): on the held-out families
+   neither "robust" nor "cheaper" is supported.
 5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-1`). Case 4 runs after case 3.
    The order of the others is free.
 
