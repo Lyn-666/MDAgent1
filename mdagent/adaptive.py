@@ -4,7 +4,8 @@ In the default mode, each replica continues from its own last state. In
 adaptive mode, from round 2 on, each replica starts from a frame chosen by
 AdaptivePy, for example a frame in a rarely visited region (least counts).
 
-Features: sin and cos of chi1 for each target residue. Using sin and cos
+Features: sin and cos of chi1 for each target residue, or, for backbone
+items, of their two backbone dihedrals (phi and psi). Using sin and cos
 keeps -180° and 180° close together.
 
 Starting from any frame needs all atoms, including water. So in adaptive
@@ -53,17 +54,39 @@ def check_installed() -> None:
         raise ValueError(f"Adaptive sampling needs AdaptivePy. Install it with: {INSTALL}") from e
 
 
-def features(run_dir: Path, segments: list[tuple[int, int]], target: list[tuple[str, int]]) -> list[np.ndarray]:
-    """sin/cos of chi1 of the target residues, for every full-system frame of every segment."""
+def features(run_dir: Path, segments: list[tuple[int, int]], target: list[tuple[str, int]],
+             backbone: list | None = None) -> list[np.ndarray]:
+    """sin/cos of the angles of every full-system frame of every segment: chi1 of the target residues, or, with
+    `backbone` (basins.BasinSet items of a backbone run), the two dihedrals of each item (phi/psi, or psi(i+1)
+    and phi(i+2) of a turn). Items whose atoms are missing (chain ends) are left out."""
     top = md.load_topology(str(run_dir / "solvated.pdb"))
-    wanted = set(target)
-    atoms = [a.index for a in top.atoms if (a.residue.chain.chain_id, a.residue.resSeq) in wanted]
+    if backbone:
+        from .basins import dihedral_atoms
+
+        quads = []
+        for spec in backbone:
+            try:
+                quads += dihedral_atoms(top, spec)
+            except ValueError:
+                continue
+        if not quads:
+            raise ValueError("None of the backbone items has all its dihedral atoms; adaptive sampling has no "
+                             "features to choose starting frames from.")
+        atoms = sorted({i for q in quads for i in q})
+        pos = {a: k for k, a in enumerate(atoms)}
+        local = [[pos[i] for i in q] for q in quads]
+    else:
+        wanted = set(target)
+        atoms = [a.index for a in top.atoms if (a.residue.chain.chain_id, a.residue.resSeq) in wanted]
     out = []
     with _quiet_c_output():
         for replica, part in segments:
             traj = md.load_dcd(str(part_path(run_dir, replica, part, ".full.dcd")), top=top, atom_indices=atoms)
-            _, chi = md.compute_chi1(traj)
-            out.append(np.hstack([np.sin(chi), np.cos(chi)]))
+            if backbone:
+                ang = md.compute_dihedrals(traj, local)
+            else:
+                _, ang = md.compute_chi1(traj)
+            out.append(np.hstack([np.sin(ang), np.cos(ang)]))
     return out
 
 
@@ -135,6 +158,7 @@ def choose_starts(
     s: AdaptiveSettings,
     random_seed: int,
     log: Callable[[str], None] = print,
+    backbone: list | None = None,
 ) -> list[tuple[int, int, int]]:
     """Choose n_starts starting frames. Returns (replica, part, frame) for each.
 
@@ -148,7 +172,7 @@ def choose_starts(
     d = run_dir / "adaptive" / f"round_{round_index + 1:03d}"
     feat_dir, out_dir = d / "features", d / "results"
     feat_dir.mkdir(parents=True, exist_ok=True)
-    feats = features(run_dir, segments, target)
+    feats = features(run_dir, segments, target, backbone)
     for i, f in enumerate(feats):
         np.save(feat_dir / f"traj_{i:03d}.npy", f)  # Zero-padded: file order equals list order.
     counts = [len(f) for f in feats]

@@ -19,6 +19,8 @@ pytest.importorskip("pydantic")
 from mdagent import backends, oscompat  # noqa: E402
 from mdagent import chat as chat_module  # noqa: E402
 from mdagent.chat import Assistant, ChatAction, Runs, make_handler  # noqa: E402
+
+_QRCODE = __import__("importlib.util", fromlist=["util"]).find_spec("qrcode") is not None  # optional package
 from mdagent.llm import RunPlan  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
@@ -362,8 +364,8 @@ def test_start_message_and_prompt_name_the_folder(project):
     card = a.message("run it")["card"]
     msg = a.confirm(card["id"])
     assert str((project / "runs" / "dev").resolve()) in msg
-    conv = a.store.get(card["chat"])
-    conv.runs.append("demo")
+    with a.store.edit(card["chat"]) as conv:   # as the chat itself does: a change is saved, never only in memory
+        conv.runs.append("demo")
     _finished_run(project)
     a.message("where is the trajectory?", chat_id=conv.id)
     assert '"folder": ' + json.dumps(str((project / "runs" / "demo").resolve()), ensure_ascii=False) in seen["prompt"]
@@ -515,7 +517,8 @@ def test_other_devices_need_the_access_code(project, monkeypatch):
         assert _get(base + "/api/chat", cookie, data=b'{"text": "hi"}')[0] == 200
         status, _, body = _get(base + "/api/access", cookie)
         access = json.loads(body)
-        assert access["open"] and access["link"].endswith("code=s3cret-code-1234567") and "<svg" in access["qr"]
+        assert access["open"] and access["link"].endswith("code=s3cret-code-1234567")
+        assert "<svg" in access["qr"] if _QRCODE else access["qr"] is None
     finally:
         server.shutdown()
 
@@ -643,7 +646,8 @@ def test_requests_through_a_tunnel_need_the_access_code(project, monkeypatch):
             pytest.fail("the access link must redirect")
         server.RequestHandlerClass.access_link = "https://a-b-c.trycloudflare.com/?code=s3cret-code-1234567"
         access = json.loads(urllib.request.urlopen(base + "/api/access", timeout=10).read())
-        assert access["link"].startswith("https://a-b-c.trycloudflare.com") and "<svg" in access["qr"]
+        assert access["link"].startswith("https://a-b-c.trycloudflare.com")
+        assert "<svg" in access["qr"] if _QRCODE else access["qr"] is None
     finally:
         server.shutdown()
 

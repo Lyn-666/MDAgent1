@@ -120,6 +120,28 @@ def _backbone_section(run_dir: Path, state: dict, T) -> list:
         if not r or not r.get("populations"):
             continue
         x = r.get("extra") or {}
+        if x.get("not_estimated"):
+            # Adaptive sampling: populations come from a Markov state model of the segments; the rates, dwell
+            # times and the landscape would need the same correction, so they are left to plain MD.
+            pops = ", ".join(f"{k} {v:.3f} ± {z * r['standard_error'][k]:.3f}" for k, v in r["populations"].items())
+            L += [T(f"### {label}（{'，'.join(x.get('angles', []))}）",
+                    f"### {label} ({', '.join(x.get('angles', []))})"), "",
+                  T("| 量 | 结果 | 判断 |", "| Observable | Result | Judgement |"), "|---|---|---|",
+                  f"| {T('各构象区比例（马尔可夫模型）', 'Basin populations (Markov state model)')} | {pops} | "
+                  f"{T('已收敛', 'converged') if r.get('verdict') == 'ok' else T('未收敛', 'not converged')} |",
+                  "",
+                  T(f"这次运行用的是自适应采样：每段轨迹从挑选的构象重新开始，所以在各构象区停留的时间比例是有偏的，"
+                    f"比例改由这些轨迹段的马尔可夫状态模型给出。没有估计的量：{x['not_estimated']}。"
+                    "它们需要同样的修正，只由普通 MD 给出。",
+                    "This run used adaptive sampling: every segment restarts from a chosen conformation, so the time "
+                    "spent in each basin is biased, and the populations come from a Markov state model of those "
+                    f"segments instead. Not estimated: {x['not_estimated']}. They would need the same correction and "
+                    "are left to plain MD."),
+                  "",
+                  T(f"所有轨迹段加起来的构象区变化次数：{sum(r['transitions'])}（每段 {r['transitions']}）。",
+                    f"Basin changes in all segments together: {sum(r['transitions'])} (per segment "
+                    f"{r['transitions']})."), ""]
+            continue
         est = {"transitions": r["transitions"], "se": r["standard_error"], "rates": x.get("rates", {}),
                "dg_se": x.get("dg_se") if x.get("dg_se") is not None else float("inf"),
                "split_js": x.get("split_js", 1.0)}

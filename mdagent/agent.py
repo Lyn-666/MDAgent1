@@ -508,9 +508,14 @@ def _adaptive_starts(run_dir: Path, state: RunState, part: int, log) -> list[lis
     key = str(part)
     if key not in state.starts:
         segments = [(r, p) for r in range(state.n_replicas) for p in range(part)]
+        backbone = None
+        if state.quantity == "backbone_basins":
+            from .backbone import sets_of
+
+            backbone = sets_of(state)
         chosen = choose_starts(run_dir, part, segments, state.target, state.n_replicas,
                                AdaptiveSettings.from_dict(state.adaptive),
-                               random_seed=state.base_seed + part, log=log)
+                               random_seed=state.base_seed + part, log=log, backbone=backbone)
         state.starts[key] = [list(c) for c in chosen]
         state.save(run_dir)
     return state.starts[key]
@@ -665,12 +670,21 @@ def _diagnose_backbone(run_dir: Path, state: RunState) -> list[ResidueReport]:
     from .tools_openmm import backbone_angles
 
     settings = BackboneSettings.from_dict(state.backbone_settings)
-    items, skipped = backbone_angles(run_dir, state, len(state.rounds_ns))
-    goal = state.the_goal()
-    reports, details = diagnose_backbone(items, settings, state.ns_done, state.md.save_interval_ps / 1000.0,
-                                         state.md.temperature_k, state.loop.min_flips_per_replica, state.precision(),
-                                         goal.rate_rel_error, goal.fes_error_kcal, burn_in=state.loop.burn_in)
-    save_details(run_dir / "backbone", details)
+    if state.sampling == "adaptive":
+        # Segments start from chosen frames: populations from a Markov state model of the segments.
+        from .backbone import diagnose_backbone_segments
+
+        items, skipped = backbone_angles(run_dir, state, len(state.rounds_ns), join=False)
+        reports = diagnose_backbone_segments(items, state.ns_done, state.n_replicas,
+                                             state.loop.min_flips_per_replica, state.precision())
+    else:
+        items, skipped = backbone_angles(run_dir, state, len(state.rounds_ns))
+        goal = state.the_goal()
+        reports, details = diagnose_backbone(items, settings, state.ns_done, state.md.save_interval_ps / 1000.0,
+                                             state.md.temperature_k, state.loop.min_flips_per_replica,
+                                             state.precision(), goal.rate_rel_error, goal.fes_error_kcal,
+                                             burn_in=state.loop.burn_in)
+        save_details(run_dir / "backbone", details)
     for label, why in skipped:
         reports.append(ResidueReport(chain="", resseq=0, resname="", name=label, transitions=[], occupancies=[],
                                      dominant=[], quantity="backbone", verdict="no_phi_psi",

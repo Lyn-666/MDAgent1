@@ -115,7 +115,7 @@ Conformational clusters can also be added to any other run (cluster true).
 
 Peptides and secondary structure: a peptide can be built from its sequence without a structure file: put the
 sequence in plan.sequence in one-letter code ("Ac-AAKAAAAKAA-NH2": Ac-/-NH2 give capped ends; without them the ends
-are charged; standard amino acids only), and leave pdb null. Start extended by default (start_conformation "helix"
+are charged; standard amino acids only), and leave pdb null. In a peptide built this way the amino acids of the sequence are chain A, residues 1, 2, 3 ... in the order written; the Ac- and -NH2 caps are not residues of their own and get no number, so in "Ac-AAKAA-NH2" the first alanine is A:1 and the lysine is A:3. Residue numbers of such a peptide are therefore known without a structure file, and there is no need to ask for them. Start extended by default (start_conformation "helix"
 only if asked). target_kind "secondary" gives the helix / strand / coil populations of each residue (DSSP; all
 residues except the chain ends, or plan.residues); it also works for protein regions.
 
@@ -452,14 +452,22 @@ class ChatStore:
         self._lock = threading.RLock()
         self._refresh()
 
-    def _read(self, f: Path) -> None:
+    def _read(self, f: Path, force: bool = False) -> None:
+        """Load a conversation file into the cache. force: read it even if it looks unchanged.
+
+        A file is "unchanged" only by its timestamp and size, and some file systems give every write of one
+        second the same timestamp (seen on ext4 with nanosecond fields that do not advance). Two processes that
+        write the same chat in the same moment would then hide each other's message, so every read of one named
+        chat (find) reads the file, and only the listing of all chats uses the cache.
+        """
         try:
-            mtime = f.stat().st_mtime_ns
-            if self._mtime.get(f.stem) == mtime:
+            st = f.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+            if not force and self._mtime.get(f.stem) == stamp:
                 return
             c = Conversation(**json.loads(f.read_text(encoding="utf-8")))
             self.chats[c.id] = c
-            self._mtime[c.id] = mtime
+            self._mtime[c.id] = stamp
         except (OSError, ValueError, TypeError):
             pass  # A broken or half-written file should not stop the chat.
 
@@ -478,7 +486,7 @@ class ChatStore:
         if not chat_id or not _CHAT_ID.fullmatch(chat_id):
             return None
         with self._lock:
-            self._read(self.folder / f"{chat_id}.json")
+            self._read(self.folder / f"{chat_id}.json", force=True)
             return self.chats.get(chat_id)
 
     def create(self) -> Conversation:
@@ -509,7 +517,8 @@ class ChatStore:
             tmp.write_text(json.dumps(c.__dict__, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(self.folder / f"{c.id}.json")
             self.chats[c.id] = c
-            self._mtime[c.id] = (self.folder / f"{c.id}.json").stat().st_mtime_ns
+            st = (self.folder / f"{c.id}.json").stat()
+            self._mtime[c.id] = (st.st_mtime_ns, st.st_size)
 
 
 def build_prompt(root: Path, runs: Runs, conv: Conversation, message: str) -> str:

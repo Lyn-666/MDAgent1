@@ -373,6 +373,37 @@ def diagnose_backbone(items: dict, settings: BackboneSettings, ns_per_replica: f
     return rank(reports), details
 
 
+def diagnose_backbone_segments(items: dict, ns_per_replica: float, n_replicas: int, min_flips_per_replica: int = 4,
+                               precision=None):
+    """Adaptive sampling: one report per backbone item from trajectory segments that start from chosen frames.
+    `items` as in diagnose_backbone, but one angle array per segment (tools_openmm.backbone_angles, join=False).
+
+    The segments start in rarely visited basins on purpose, so time fractions are biased: the basin populations
+    come from a Markov state model of the transitions (diagnose.msm_judge), and only the total number of basin
+    changes over all segments counts (diagnose.judge_pooled). Transition rates, dwell times and the phi/psi
+    landscape are not estimated: they would need the same reweighting, so they are left to plain MD."""
+    from .basins import assign
+    from .diagnose import ResidueReport, count_transitions, judge_pooled, msm_judge, occupancy, rank
+
+    reports = []
+    for label, (spec, values) in items.items():
+        values = [np.asarray(v, dtype=float).reshape(len(v), -1) for v in values]
+        names = spec.names
+        states = [assign(v, spec) for v in values]
+        occ = [occupancy(s, names) for s in states]
+        rep = ResidueReport(chain=spec.chain or "", resseq=spec.resseq, resname="", name=label, quantity="backbone",
+                            transitions=[count_transitions(s) for s in states], occupancies=occ,
+                            dominant=[max(o, key=o.get) for o in occ], ns_per_replica=ns_per_replica,
+                            total_ns_override=ns_per_replica * n_replicas)
+        judge_pooled(rep, min_flips_per_replica * n_replicas, what="the basin")
+        msm_judge(rep, states, names, precision)
+        rep.extra = {**rep.extra, "basins": names,
+                     "angles": [f"{a} of residue {spec.resseq + off}" for off, a in spec.dihedrals],
+                     "not_estimated": "transition rates, dwell times and the phi/psi landscape (adaptive sampling)"}
+        reports.append(rep)
+    return rank(reports)
+
+
 def save_details(folder, details: dict, basins_used: str = "") -> list:
     """Write backbone/<label>.json (populations come from status.json), <label>_fes.npz and <label>_fes.csv."""
     import json

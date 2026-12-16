@@ -65,8 +65,10 @@ def parse_sequence(text: str) -> Peptide:
         raise ValueError(f"the sequence has letters that are not standard amino acids: {', '.join(bad)}.{why} "
                          "Only the 20 standard amino acids in one-letter code are supported; modified residues and "
                          "cyclic peptides need a prepared Amber system (--prmtop).")
-    if len(s) < 2:
-        raise ValueError("a peptide needs at least 2 residues.")
+    if len(s) < 2 and not (n_cap and c_cap):
+        # One residue with both caps is a dipeptide model such as the alanine dipeptide (Ac-A-NH2: ACE-ALA-NME).
+        raise ValueError("a peptide needs at least 2 residues, or 1 residue with both ends capped (for example "
+                         "Ac-A-NH2, the alanine dipeptide).")
     if len(s) > 200:
         raise ValueError("this sequence is longer than 200 residues; for a protein, start from a PDB file instead.")
     norm = ("Ac-" if n_cap else "") + s + ("-NH2" if c_cap else "")

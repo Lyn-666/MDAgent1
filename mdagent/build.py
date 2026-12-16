@@ -206,7 +206,7 @@ def _add_caps(fixer: PDBFixer, opts: "SetupOptions", open_ends: set, cap_ends: d
     if opts.termini == "charged":
         notes.append("Chain ends: charged (NH3+ at the N end, COO- at the C end), as asked.")
         return
-    capped = []
+    capped, single = [], {}
     for ci, chain in enumerate(fixer.topology.chains()):
         residues = list(chain.residues())
         if not residues or not any(r.name in _PROTEIN for r in residues):
@@ -219,13 +219,72 @@ def _add_caps(fixer: PDBFixer, opts: "SetupOptions", open_ends: set, cap_ends: d
             else:
                 cap = (chain.id, end) in open_ends
             if cap:
-                fixer.missingResidues[key] = ["ACE"] if end == "N" else ["NME"]
+                if len(residues) == 1:
+                    single.setdefault(ci, set()).add(end)   # PDBFixer cannot place it; see _cap_single_residue.
+                else:
+                    fixer.missingResidues[key] = ["ACE"] if end == "N" else ["NME"]
                 capped.append(f"{chain.id} {end}")
+    if single:
+        _cap_single_residue(fixer, single)
     if capped:
         notes.append(f"Chain ends capped with ACE (N end) / NME (C end), because the protein continues beyond "
                      f"them: {', '.join(capped)}. Other chain ends are charged (NH3+ / COO-).")
     else:
         notes.append("Chain ends: charged (NH3+ at the N end, COO- at the C end); they are the real ends.")
+
+
+def _cap_single_residue(fixer: PDBFixer, ends: dict) -> None:
+    """Cap chains of a single residue, such as the alanine dipeptide (Ac-A-NH2).
+
+    PDBFixer places a missing end residue in the direction away from the other residues; with one residue there
+    is no such direction (it divides by zero). So the heavy atoms of ACE (C, O, CH3) and NME (N, C) are placed here
+    from the residue's N, CA, C and O with standard trans-peptide geometry (phi -135 degrees, psi from the
+    carbonyl O). PDBFixer then adds the missing atoms as for any residue. `ends`: {chain index: {"N", "C"}}."""
+    import numpy as np
+
+    from .peptide import ANG_C_N_CA, ANG_CA_C_N, C_N, C_O, CA_C, N_CA, _place
+
+    old_top, old_pos = fixer.topology, fixer.positions.value_in_unit(unit.nanometer)
+    top, pos, amap = app.Topology(), [], {}
+
+    def xyz(res, name):
+        return np.array(old_pos[next(a.index for a in res.atoms() if a.name == name)])
+
+    def add(res_name, chain, number, atoms):
+        r = top.addResidue(res_name, chain, str(number))
+        for name, element, x in atoms:
+            top.addAtom(name, app.Element.getBySymbol(element), r)
+            pos.append(openmm.Vec3(*x))
+
+    for ci, chain in enumerate(old_top.chains()):
+        new_chain = top.addChain(chain.id)
+        for res in chain.residues():
+            caps = ends.get(ci, set())
+            if caps:
+                n, ca, c = xyz(res, "N"), xyz(res, "CA"), xyz(res, "C")
+            if "N" in caps:
+                cp = _place(c, ca, n, C_N, ANG_C_N_CA, -135.0)        # C of ACE: phi = -135
+                add("ACE", new_chain, int(res.id) - 1, [("C", "C", cp), ("O", "O", _place(ca, n, cp, C_O, 123.0, 0.0)),
+                                       ("CH3", "C", _place(ca, n, cp, CA_C, ANG_CA_C_N, 180.0))])
+            r = top.addResidue(res.name, new_chain, res.id, res.insertionCode)
+            for a in res.atoms():
+                amap[a] = top.addAtom(a.name, a.element, r, a.id)
+                pos.append(openmm.Vec3(*old_pos[a.index]))
+            if "C" in caps:
+                names = {a.name for a in res.atoms()}
+                psi = 135.0
+                if "O" in names:   # N of the next residue is anti to O: psi = dihedral(N, CA, C, O) - 180
+                    o = xyz(res, "O")
+                    b0, b1, b2 = ca - n, c - ca, o - c
+                    m0, m1 = np.cross(b0, b1), np.cross(b1, b2)
+                    psi = np.degrees(np.arctan2(np.dot(np.cross(m0, m1), b1 / np.linalg.norm(b1)),
+                                                np.dot(m0, m1))) - 180.0
+                nn = _place(n, ca, c, C_N, ANG_CA_C_N, psi)
+                add("NME", new_chain, int(res.id) + 1, [("N", "N", nn), ("C", "C", _place(ca, c, nn, N_CA, ANG_C_N_CA, 180.0))])
+    for b in old_top.bonds():
+        top.addBond(amap[b[0]], amap[b[1]])
+    top.setPeriodicBoxVectors(old_top.getPeriodicBoxVectors())
+    fixer.topology, fixer.positions = top, unit.Quantity(pos, unit.nanometer)
 
 
 # Atom names of the caps when they become part of the end residue (CHARMM patches ACE and CT3).

@@ -190,8 +190,8 @@ that plain MD cannot sample it runs enhanced sampling.
 Peptides: when the user gives a peptide as a sequence instead of a structure file (for example "simulate
 Ac-AAKAAAAKAA-NH2"), put it in `sequence` in one-letter code, keeping Ac-/-NH2 if written (capped ends; without
 them the ends are charged). Standard amino acids only; for modified or D-amino acids or cyclic peptides, ask for a
-prepared Amber system instead. Peptide questions are usually about helicity or folding (target_kind "secondary"),
-end-to-end distance ("distance") or backbone conformations ("backbone").
+prepared Amber system instead. In a peptide built this way the amino acids of the sequence are chain A, residues 1, 2, 3 ... in the order written; the Ac- and -NH2 caps are not residues of their own and get no number, so in "Ac-AAKAA-NH2" the first alanine is A:1 and the lysine is A:3. Residue numbers of such a peptide are therefore known without a structure file, and there is no need to ask for them. Peptide questions are usually about helicity or folding
+(target_kind "secondary"), end-to-end distance ("distance") or backbone conformations ("backbone").
 
 By default Auto-MD plans how many replicas, how long and when to stop, for the least compute, within at most 10
 replicas of at most 2 us, and stops as soon as the results are precise enough: leave allocation, replicas,

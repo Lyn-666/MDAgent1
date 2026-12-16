@@ -250,26 +250,52 @@ def judge(report: ResidueReport, min_flips_per_replica: int = 4, precision=None)
         report.reason = f"{q} state changes per replica: {report.transitions}."
 
 
-def judge_pooled(report: ResidueReport, min_total_flips: int) -> None:
+def judge_pooled(report: ResidueReport, min_total_flips: int, what: str = "chi1") -> None:
     """Adaptive mode: trajectory segments start from chosen frames, so their states
-    differ on purpose. Only the total number of flips over all segments counts."""
+    differ on purpose. Only the total number of flips over all segments counts.
+    `what` names the quantity in the messages (chi1, or "the basin" for backbone items)."""
     total = sum(report.transitions)
     states = sorted(set(report.dominant))
+    cap = what[:1].upper() + what[1:]
     if total == 0 and len(states) > 1:
         report.verdict = "no_flip"
-        report.reason = (f"chi1 was seen in more than one state ({', '.join(states)}), but it did not flip "
+        report.reason = (f"{cap} was seen in more than one state ({', '.join(states)}), but it did not change "
                          "inside any trajectory segment. The different states come from where the segments "
-                         "started, so plain MD did not show how often chi1 changes state.")
+                         f"started, so plain MD did not show how often {what} changes state.")
     elif total == 0:
         report.verdict = "no_flip"
-        report.reason = ("chi1 did not flip in any trajectory segment. It may be trapped, "
+        report.reason = (f"{cap} did not change state in any trajectory segment. It may be trapped, "
                          "or it may have only one stable state.")
     elif total < min_total_flips:
         report.verdict = "rare_flips"
-        report.reason = f"chi1 flipped {total} times in all segments together; fewer than {min_total_flips}."
+        report.reason = f"{cap} changed state {total} times in all segments together; fewer than {min_total_flips}."
     else:
         report.verdict = "ok"
-        report.reason = f"chi1 flipped {total} times in all segments together."
+        report.reason = f"{cap} changed state {total} times in all segments together."
+
+
+def msm_judge(report: ResidueReport, segments: list[np.ndarray], names: list[str], precision=None) -> None:
+    """Adaptive mode, after judge_pooled: segments start from chosen frames, so time fractions are biased. The
+    populations come from a Markov state model of the transitions (msm.py), with bootstrap errors over segments.
+    An "ok" item becomes "rare_flips" when a state was crossed only one way, and "imprecise" when the populations
+    do not meet `precision` (a number: standard error; or an uncertainty.Precision)."""
+    from .msm import populations_with_errors as msm_populations
+    from .uncertainty import Precision
+
+    pops, errs, left_out = msm_populations(segments, names)
+    report.populations = {k: round(v, 3) for k, v in pops.items()}
+    report.standard_error = {k: round(v, 3) for k, v in errs.items()}
+    report.extra = {**(report.extra or {}), "populations_from": "Markov state model of the segments",
+                    "states_not_connected": left_out}
+    p = Precision.of(precision)
+    if report.verdict == "ok" and left_out:
+        report.verdict = "rare_flips"
+        report.reason = (f"{report.reason} But {', '.join(left_out)} was entered or left only one way, so its "
+                         "population cannot be estimated yet.")
+    elif report.verdict == "ok" and p is not None and not p.met(errs, pops):
+        report.verdict = "imprecise"
+        report.reason = (f"{report.reason} The widest population interval has a half-width of "
+                         f"{p.worst(errs, pops):.3f}, more than the requested {p.epsilon:g}.")
 
 
 def rank(reports: list[ResidueReport]) -> list[ResidueReport]:
@@ -342,23 +368,7 @@ def diagnose_trajectories(
             judge(rep, min_flips_per_replica, precision)
         else:
             judge_pooled(rep, min_flips_per_replica * (n_replicas or len(trajs)))
-            # Segments start from chosen frames, so time fractions are biased: populations come from a
-            # Markov state model of the transitions (msm.py).
-            from .msm import populations_with_errors as msm_populations
-
-            rep.populations, rep.standard_error, left_out = msm_populations(states, STATE_NAMES)
-            rep.populations = {k: round(v, 3) for k, v in rep.populations.items()}
-            rep.standard_error = {k: round(v, 3) for k, v in rep.standard_error.items()}
-            rep.extra = {**(rep.extra or {}), "populations_from": "Markov state model of the segments",
-                         "states_not_connected": left_out}
-            if rep.verdict == "ok" and left_out:
-                rep.verdict = "rare_flips"
-                rep.reason = (f"{rep.reason} But {', '.join(left_out)} was entered or left only one way, so its "
-                              "population cannot be estimated yet.")
-            elif rep.verdict == "ok" and precision is not None and max(rep.standard_error.values()) > precision:
-                rep.verdict = "imprecise"
-                rep.reason = (f"{rep.reason} The largest population error is {max(rep.standard_error.values()):.3f}, "
-                              f"more than the requested {precision:g}.")
+            msm_judge(rep, states, STATE_NAMES, precision)
         reports.append(rep)
 
     names = {(r.chain.chain_id, r.resSeq): r.name for r in top.residues}

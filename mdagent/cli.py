@@ -430,9 +430,6 @@ def cmd_run(args) -> int:
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2
-        if args.sampling == "adaptive":
-            print("error: adaptive sampling does not support --quantity backbone yet.", file=sys.stderr)
-            return 2
         if not (0 < args.rate_rel_error < 1) or args.fes_error_kcal <= 0:
             print("error: --rate-rel-error must be between 0 and 1, and --fes-error-kcal above 0.", file=sys.stderr)
             return 2

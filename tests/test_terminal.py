@@ -131,10 +131,10 @@ def test_run_messages_reach_the_conversation_once(project):
     a = Assistant(root=project, backend="claude", runs=Runs(project),
                   call=lambda *args: ChatAction(action="answer", reply="ok"))
     chat = a.message("hello")["chat"]
-    conv = a.store.get(chat)
     (project / "runs" / "dev").mkdir(parents=True)
     (project / "runs" / "dev" / "run.json").write_text("{}")
-    conv.runs.append("dev")
+    with a.store.edit(chat) as conv:          # as the chat itself does: a change is saved, never only in memory
+        conv.runs.append("dev")
     post(project / "runs" / "dev", "普通 MD 没有进展，建议改用增强采样。", "Plain MD makes no progress.", "suggestion")
     new = a.sync(chat, "zh")
     assert [m["text"] for m in new] == ["[dev] 普通 MD 没有进展，建议改用增强采样。"] and new[0]["kind"] == "suggestion"

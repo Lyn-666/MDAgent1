@@ -16,7 +16,7 @@ Say in one sentence what you want to know about a protein or peptide. Auto-MD do
 **Sampling methods**
 - **Plain MD** (default): Auto-MD decides how many replicas, how long, and when to stop.
 - **Enhanced sampling**: well-tempered metadynamics on side chains or backbone φ/ψ, with reweighting to equilibrium populations.
-- **Adaptive sampling**: restarts from selected conformations, populations from a Markov state model.
+- **Adaptive sampling**: restarts from selected conformations, populations from a Markov state model (side chains, distances and backbone φ/ψ).
 - Auto-MD switches method **only with your permission**.
 
 ## Install and start

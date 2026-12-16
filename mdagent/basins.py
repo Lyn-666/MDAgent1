@@ -161,17 +161,21 @@ def dihedral_atoms(top, basins: BasinSet) -> list[list[int]]:
         n = basins.resseq + off
         chain = basins.chain
 
-        def atom(resseq: int, name: str) -> int:
+        def atom(resseq: int, name: str, cap: str = "") -> int:
             hits = [a.index for a in top.atoms if a.residue.resSeq == resseq and a.name == name
                     and (chain is None or a.residue.chain.chain_id == chain)]
+            if not hits and cap:
+                # CHARMM merges an ACE / NME cap into the end residue (build._merge_caps): the C before it is CY
+                # and the N after it is NT, both in residue n.
+                return atom(n, cap)
             if len(hits) != 1:
                 raise ValueError(f"{basins.label}: atom {name} of residue {resseq} "
                                  f"{'is missing' if not hits else 'is not unique'}.")
             return hits[0]
         if angle == "phi":
-            out.append([atom(n - 1, "C"), atom(n, "N"), atom(n, "CA"), atom(n, "C")])
+            out.append([atom(n - 1, "C", cap="CY"), atom(n, "N"), atom(n, "CA"), atom(n, "C")])
         else:
-            out.append([atom(n, "N"), atom(n, "CA"), atom(n, "C"), atom(n + 1, "N")])
+            out.append([atom(n, "N"), atom(n, "CA"), atom(n, "C"), atom(n + 1, "N", cap="NT")])
     return out
 
 
