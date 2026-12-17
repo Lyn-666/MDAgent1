@@ -213,6 +213,12 @@ def _write_report(run_dir: Path) -> None:
 
 
 PLANNED_MAX_NS = 2000.0   # default limit per replica when the agent plans (the user's decision, 2026-11-23: 2 us)
+# How often the agent checks whether the goal is reached, when it plans (the user's decision, 2026-12-17). It is
+# a fixed interval, not a share of the budget: every LOOK_EVERY_NS per replica the run stops, judges, and decides
+# to stop, go on or add replicas. Set it with --look-every (--extend-ns). The intervals hold at any number of
+# looks (uncertainty: the "sequence" criterion), so looking often costs no statistical power, only the few
+# seconds a look takes.
+LOOK_EVERY_NS = 5.0
 FIXED_MAX_NS = 20.0       # default limit per replica for a fixed plan (guided mode, adaptive sampling, events)
 
 
@@ -550,7 +556,11 @@ def cmd_run(args) -> int:
 
     loop = LoopSettings(
         first_ns=min(args.first_ns, args.max_ns),
-        extend_ns=args.extend_ns if args.extend_ns is not None else max(5.0, round(args.max_ns / 20.0)),
+        extend_ns=(args.extend_ns if args.extend_ns is not None else
+                   # Projection: how often the agent looks (the user's decision, 2026-12-17: a fixed short
+                   # interval, not a share of the budget). Rounds: how much each round adds, as before.
+                   LOOK_EVERY_NS if getattr(args, "allocation", "rounds") == "projection" else
+                   max(5.0, round(args.max_ns / 20.0))),
         max_ns=args.max_ns,
         no_flip_patience_ns=args.no_flip_patience_ns,
         burn_in=burn_in_default(args),
@@ -608,9 +618,11 @@ def cmd_run(args) -> int:
                   + (f" ({goal.description})" if goal.description else "") + ".")
     print("The agent may by itself: " + (", ".join(goal.permissions) or "nothing (it only suggests)") + ".")
     if goal.allocation == "projection":
+        looks = (f"then looks at most {goal.stop_looks} more times" if goal.stop_looks else
+                 f"then looks every {loop.extend_ns:g} ns, as often as needed")
         print(f"Plan: the agent decides how many replicas, how long and when to stop, for the least compute. It "
-              f"starts with {args.replicas} replicas of {loop.first_ns:g} ns (a look that only plans), then looks at "
-              f"most {goal.stop_looks} more times. Limits: {state.budget_ns():g} ns of production in total, "
+              f"starts with {args.replicas} replicas of {loop.first_ns:g} ns (a look that only plans), {looks}. "
+              f"Limits: {state.budget_ns():g} ns of production in total, "
               f"{loop.max_ns:g} ns per replica, {goal.max_replicas} replicas.")
     else:
         print(f"Plan: {args.replicas} replicas. Round 1 is {loop.first_ns:g} ns per replica. "
@@ -798,9 +810,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--budget-ns", type=float, default=0.0,
                    help="With --allocation projection: production ns of all replicas together, never exceeded. "
                         "Default: --max-replicas x --max-ns if the agent may add replicas, else --replicas x --max-ns.")
-    r.add_argument("--stop-looks", type=int, default=3,
-                   help="With --allocation projection: the agent may stop at no more than this many looks, and its "
-                        "intervals are calibrated for that many (default 3).")
+    r.add_argument("--stop-looks", type=int, default=0,
+                   help="With --allocation projection: at most this many looks may stop the run, with the intervals "
+                        "calibrated for that many (Bonferroni). Default 0: look every --extend-ns, as often as "
+                        "needed, with a confidence sequence that holds however often it is read.")
     r.add_argument("--stability-tolerance", type=float, default=0.03,
                    help="--quantity stability: interval half-width asked for the mean RMSD and Rg (nm, default 0.03).")
     r.add_argument("--rmsd-cutoff", type=float, default=0.3,
@@ -847,11 +860,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--residues", help="Target residues, for example 'A:99-120,A:133'.")
     g.add_argument("--around-ligand", help="Target = residues near this ligand (residue name in the PDB).")
     r.add_argument("--cutoff-angstrom", type=float, default=5.0)
-    r.add_argument("--replicas", type=int, default=3)
+    r.add_argument("--replicas", type=int, default=5,
+                   help="Replicas to start with (default 5, the user's decision of 2026-12-17). With the agent planning, it may add more, up to --max-replicas.")
     r.add_argument("--first-ns", type=float, default=1.0, help="Length of round 1 per replica (ns).")
-    r.add_argument("--extend-ns", type=float, default=None,
-                   help="Length of each later round per replica (ns). Default: 5, or 1/20 of --max-ns for long "
-                        "budgets, so that there are about 20 decision points.")
+    r.add_argument("--extend-ns", "--look-every", type=float, default=None, dest="extend_ns",
+                   help="With --allocation projection: how often the agent checks whether the goal is reached, in "
+                        f"ns per replica (default {LOOK_EVERY_NS:g}; 1 and 5 are both sensible). In rounds mode: "
+                        "the length each round adds per replica (default 5, or 1/20 of --max-ns).")
     r.add_argument("--max-ns", type=float, default=None,
                    help="Limit: total length per replica (ns). Default 2000 (2 us) when the agent plans "
                         "(--allocation projection), 20 for a fixed plan in rounds.")
@@ -1082,7 +1097,7 @@ def build_parser() -> argparse.ArgumentParser:
     ea.add_argument("--trials", type=int, default=50)
     ea.add_argument("--holdout", type=int, default=6)
     ea.add_argument("--seed", type=int, default=0)
-    ea.add_argument("--replicas", type=int, default=3, help="The agent starts with this many replicas.")
+    ea.add_argument("--replicas", type=int, default=5, help="The agent starts with this many replicas.")
     ea.add_argument("--sequential", default="4,8", help="Replica counts of the Sequential-CI arms.")
     ea.add_argument("--doubling", default="4,8",
                     help="Replica counts of the Doubling-CI arms (fixed replicas, a look at every doubling of the length).")
@@ -1099,7 +1114,10 @@ def build_parser() -> argparse.ArgumentParser:
     ea.add_argument("--max-ns", type=float, default=100.0)
     ea.add_argument("--budget-ns", type=float, default=800.0)
     ea.add_argument("--max-replicas", type=int, default=8)
-    ea.add_argument("--agent-looks", type=int, default=3)
+    ea.add_argument("--agent-looks", type=int, default=0,
+                    help="0 (default): the agent looks every --chunk-ns, as often as needed, with a confidence "
+                         "sequence. A positive number: at most that many looks may stop, intervals calibrated for "
+                         "that many.")
     ea.add_argument("--burn-in-ns", type=float, default=0.0)
     ea.add_argument("--population", type=float, default=0.05, help="Tolerance on populations (default 0.05).")
     ea.add_argument("--dg-kt", type=float, default=0.5)

@@ -269,3 +269,121 @@ In this order:
    The order of the others is free.
 
 Nothing of sections 3 and 5 changes after step 3.
+
+## 9. Deviations from this plan
+
+Every departure from the plan above is written here, with its date, its reason and what was done, so that the
+record is complete. Nothing is removed from the earlier sections.
+
+### 9.1 One rule changed after the first freeze (2026-12-17)
+
+**What happened.** Case 1 (Ala5) started on the test machine with the preregistered sentence. The language model
+filled in exactly the preregistered settings, the plan was confirmed, and round 1 ran its 1 ns per replica. The
+agent then committed **3 replicas x 1999 ns in a single round**, about 6 us of plain MD: the whole per-replica
+limit, around four days on one GPU, for a question that a few tens of nanoseconds answer. Nothing looks at the
+data inside a round, so the run could not have stopped earlier. That attempt is reported with case 1 as the
+observation that led to this change; it is not the case's run.
+
+**Why.** After the 1 ns look the three replicas had not mixed, so the spread between them was far larger than the
+target half-width (0.05 / 7.65 = 0.0065: the confidence criterion with Bonferroni over three looks, and Student's
+t with two degrees of freedom because there are three replicas). No allocation within 10 replicas x 2 us was
+projected to reach 0.05, not even optimistically, so `allocation._next_step` took its "too little data to give up
+on" branch, which asks for **a quarter of the budget per replica**. That branch was tuned on the synthetic
+families of section 4, where a look is 5 ns, a replica may run 100 ns and the budget is 800 ns: a quarter of the
+budget is then two thirds of one replica's limit, and the run still looks again afterwards. The live defaults are
+a hundred times longer (1 ns look, 2 us per replica, 20 us budget), and there the same line commits a replica's
+whole length at once. The benchmark could not have caught it: it counts aggregate nanoseconds per correct answer,
+and 1667 ns costs the same there whether it is taken in one round or in twenty. Wall-clock time and the number of
+decision points are not among its measures.
+
+**What was tried first, and rejected.** The obvious fix is to cap every round at one chunk (`--extend-ns`, a
+twentieth of the per-replica limit). Measured on the four development families, 30 trials, seed 1, it costs far
+too much, because only three looks may stop a run and small steps spend them before the data can decide:
+
+| Family | before (success / false stops / median compute) | with every round capped at one chunk |
+|---|---|---|
+| equilibrium | 97 % / 0 % / 186 ns | 93 % / 0 % / 180 ns |
+| biased_start | 67 % / 0 % / 302 ns | 27 % / 0 % / 225 ns |
+| two_timescale | 73 % / 0 % / 476 ns | 40 % / 0 % / 279 ns |
+| hidden_slow_start | 0 % / 3 % / 400 ns | 0 % / 3 % / 137 ns |
+
+**The change that was made (`RULE_VERSION` 11).** Only the first decision is capped: a decision that rests on
+**less than one chunk of data per replica** may commit at most one chunk per replica. With the live defaults that
+is the look at 1 ns, whose plan would otherwise reach two thousand times past its own data; the case 1 round
+becomes 101 ns instead of 2000 ns. A decision made from a chunk or more of data is still executed in one round,
+because three stopping looks really do call for large steps. On the development families the first look is one
+chunk long by construction (5 ns of 100 ns), so the rule never fires there. The suite was run again with the same
+seed to check it: the four families gave 97 % / 0 % / 186 ns, 67 % / 0 % / 302 ns, 73 % / 0 % / 476 ns and
+0 % / 3 % / 400 ns, and the agent's worst regret 1.113 and geometric mean 1.06, each identical to the numbers
+before the change. The chat message of that branch no longer calls itself
+a projection; its step kind is `too_little_data`. Regression tests: `tests/test_allocation.py`.
+
+**Known limitation, not fixed here.** Once a chunk of data is behind it, the same branch may again ask for a
+quarter of the budget in one round. The deeper cause is that a decision point and a chance to stop are the same
+thing in this design, so looks are scarce and steps must be large. Separating the two (re-plan freely, stop only
+at a look that spends alpha) is the real fix and is left for after the paper.
+
+**What this costs.** The change touches the rules that `paper-freeze-1` froze, so that freeze no longer describes
+the code the cases run on. Therefore: the development suite was measured again with the same seed (unchanged); the
+tag `paper-freeze-2` is made; the held-out synthetic test runs again against the new commit, whose hash seeds a
+new set of held-out families, and the result for `paper-freeze-1` stays in `results_heldout_synthetic.md` as it
+is; and case 1 starts again on the new tag.
+
+**What did not change.** Sections 3 and 5: the fixed values, the five systems, the five sentences and the pass
+criteria are untouched.
+
+### 9.2 The agent looks at a fixed interval, as often as it needs (2026-12-17)
+
+**The user's decision.** Do not fix how many times the agent may look. Fix how often it looks, and put no limit on
+the number of looks: every 5 ns per replica (`--look-every`, 1 ns is also sensible) the run stops, judges whether
+the goal is reached, and then goes on, adds replicas or stops. This makes the fault of 9.1 impossible by
+construction rather than merely bounded: a round is one look interval, so no run can ever commit more than 5 ns
+per replica of simulation that nothing looks at.
+
+**What it forces.** An interval that may be read at any moment has to hold at any number of readings. The run
+therefore reports a confidence sequence (Robbins normal mixture, `uncertainty.Precision` criterion `sequence`,
+factor 3.656) instead of alpha split over a known number of looks (2.394 over three looks). The Student-t
+inflation of the Bonferroni interval disappears, because the sequence does not assume the standard error is well
+known; with three replicas that inflation was the factor 7.649 that caused 9.1. It is also the only usable choice
+here: Bonferroni over the largest number of looks the budget allows (20 in the benchmark) is 3.023 on its own, but
+3.023 with Student's t for three replicas is 19.96.
+
+**The same ruler for every arm.** Sequential-CI and Doubling-CI were given the confidence sequence as well
+(`experiment_a.arm_z`, `Design.criterion`), so that Auto-MD is not the only method held to an anytime-valid
+standard. An arm with a single look (the pilot ablation, the fixed plans) keeps the plain 95 % factor, because one
+look needs no correction for multiplicity.
+
+**Measured on the four development families (30 trials, seed 1), everything on the same ruler.** Success / false
+stops / median compute, and the regret across families:
+
+| Method | equilibrium | biased_start | two_timescale | hidden_slow_start | Worst regret | Geometric mean |
+|---|---|---|---|---|---|---|
+| Sequential-CI, 8 replicas | 100 % / 0 % / 285 | 53 % / 0 % / 705 | 13 % / 0 % / 805 | 0 % / 0 % / 805 | 1.167 | 1.053 |
+| Doubling-CI, 8 replicas | 100 % / 0 % / 325 | 53 % / 0 % / 805 | 13 % / 0 % / 805 | 0 % / 0 % / 805 | 1.304 | 1.164 |
+| Auto-MD | 100 % / 0 % / 303 | 27 % / 0 % / 240 | 3 % / 0 % / 577 | 0 % / 0 % / 215 | 2.614 | 1.438 |
+| Pilot, then a fixed plan (ablation, one look) | 47 % / 0 % / 68 | 67 % / 0 % / 503 | 87 % / 0 % / 503 | 3 % / 10 % / 503 | 1.778 | 0.485 |
+
+The agent starts with 5 replicas here, which is also the new default of a live run (the user's decision,
+2026-12-17; it was 3). With 3 the same measurement gave Auto-MD 2.688 and 1.502, so the starting number moves the
+numbers a little and changes nothing about the verdict.
+
+**What this means, and what the paper claims from here on (the user's decision, 2026-12-17).** Under a common
+anytime-valid ruler the preregistered claims do not hold: Auto-MD is neither robust nor cheaper than
+Sequential-CI with 8 replicas on these families (Auto-MD is lower in 5 to 13 % of the paired bootstrap resamples,
+against the 95 % the claim needs). It never stopped wrongly in any family; it answers less often because it gives
+up honestly when its projection does not reach the precision within the budget. The ablation that looks only once
+is the cheapest arm of all by a wide margin (and the only arm that stopped wrongly too often: 10 % on
+hidden_slow_start, above the 10 % line, which is what looking once buys you). Together these say one thing plainly: **with a fixed precision
+target, almost all of what Auto-MD costs above a fixed plan is the price of being allowed to stop at any moment.**
+That price is now measured, which is the result the paper reports. The give-up rule was *not* re-tuned to recover
+the lost answers: its thresholds were set before the freeze, and changing them against these same families would
+be fitting the benchmark.
+
+The contribution the paper stands on is therefore stated as: Auto-MD turns one sentence into a plan, runs it,
+judges it while it runs with intervals that stay valid however often they are read, and switches method (adaptive
+sampling, metadynamics) when plain MD cannot answer. A fixed plan cannot do any of that, and the case studies of
+section 5 (4 and 5 above all) are where that is shown. The cost of the stopping freedom is reported honestly
+beside it.
+
+**What did not change.** Sections 3 and 5: the fixed values, the five systems, the five sentences and the pass
+criteria. Section 4's claims stay as they were written, and are reported as not supported.

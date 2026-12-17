@@ -27,8 +27,11 @@ def test_it_says_insufficient_evidence_instead_of_running_on():
     stuck = _item(trans=(0, 0, 0, 0))
     s = next_step([stuck], 4, 40.0, look=2, tests_before=0, z=2.39, tolerance=0.05, limits=LIM)
     assert s.action == INSUFFICIENT and s.kind == "stuck"   # 160 ns unchanged: ~1100 ns needed at best
+    limited = Limits(max_replicas=8, max_ns=100.0, budget_ns=800.0, chunk_ns=5.0, patience_ns=20.0, stop_looks=3)
+    s = next_step([_item()], 4, 20.0, look=4, tests_before=2, z=2.39, tolerance=0.05, limits=limited)
+    assert s.action == INSUFFICIENT and s.kind == "looks_used"   # only where the looks are counted
     s = next_step([_item()], 4, 20.0, look=4, tests_before=2, z=2.39, tolerance=0.05, limits=LIM)
-    assert s.action == INSUFFICIENT and s.kind == "looks_used"
+    assert s.action == CONTINUE          # the default: a look every chunk, as often as needed
     s = next_step([_item()], 8, 100.0, look=2, tests_before=0, z=2.39, tolerance=0.05, limits=LIM)
     assert s.action == INSUFFICIENT and s.kind == "budget_used"
 
@@ -98,7 +101,12 @@ def test_projection_runs_are_calibrated_for_their_stop_looks(tmp_path):
 
     state = _backbone_run(tmp_path)
     p = state.precision()
-    assert p.criterion == "confidence" and p.looks == 3 and p.z == pytest.approx(z_bonferroni(0.05, 3))
+    # The default (stop_looks 0): a look every extend_ns, so the interval must hold at any number of looks.
+    assert p.criterion == "sequence" and p.z > z_bonferroni(0.05, 3)
+    state.goal["stop_looks"] = 3            # a run that limits its looks keeps the Bonferroni interval
+    p3 = state.precision()
+    assert p3.criterion == "confidence" and p3.looks == 3 and p3.z == pytest.approx(z_bonferroni(0.05, 3))
+    state.goal["stop_looks"] = 0
     assert state.budget_ns() == 10 * 1.0                       # the user's limits: at most 10 replicas x 1 ns
     state.goal["permissions"] = ["stop_early"]
     assert state.budget_ns() == 3 * 1.0                        # no adding replicas: the 3 it starts with
@@ -331,3 +339,35 @@ def test_with_the_users_limits_never_changing_items_run_to_the_limits():
     assert s.action == INSUFFICIENT and s.kind == "budget_used" and (n, ns) == (2, 5.0)
     s, n, ns = go(True, 4, 3.0)                                                 # at the length limit: replicas
     assert s.kind == "budget_used" and (n, ns) == (4, 3.0)
+
+
+def test_a_round_is_one_chunk_so_nothing_runs_unlooked_at():
+    """Case 1 of the case studies, 2026-12-17: Ac-AAAAA-NH2 with the live defaults (1 ns first look, 2 us per
+    replica, 20 us budget). At 1 ns the three replicas had not mixed, so no allocation within the limits was
+    projected to reach 0.05, and the rule then asked for a quarter of the budget per replica: the next round was
+    3 x 1999 ns, about four days on one GPU, with nothing looking at the data inside a round. The agent now
+    looks every chunk, as often as it needs (the user's decision, 2026-12-17), so a round is one chunk."""
+    live = Limits(max_replicas=10, max_ns=2000.0, budget_ns=20000.0, chunk_ns=100.0)
+    spread = [ItemState(f"rama:A:{r}", {"ppII": 0.25}, 0.25, 0.60, [6, 7, 5], False) for r in (2, 3, 4)]
+    s = next_step(spread, 3, 1.0, look=1, tests_before=0, z=3.656, tolerance=0.05, limits=live)
+    assert s.action == CONTINUE and s.replicas == 3 and s.kind == "too_little_data" and s.ns == 101.0
+    s2 = next_step(spread, 3, 101.0, look=2, tests_before=0, z=3.656, tolerance=0.05, limits=live)
+    assert s2.kind == "too_little_data" and s2.ns == 201.0
+    # A projection that reaches further is executed one chunk at a time as well, and looked at in between.
+    fine = [ItemState(f"rama:A:{r}", {"ppII": 0.06}, 0.06, 0.07, [60, 70, 50], False) for r in (2, 3, 4)]
+    s3 = next_step(fine, 3, 101.0, look=2, tests_before=0, z=3.656, tolerance=0.05, limits=live)
+    assert s3.kind == "projected" and s3.ns == 201.0
+    # No look is ever the last one, so no run ends because it has looked too often.
+    s4 = next_step(fine, 3, 101.0, look=9, tests_before=8, z=3.656, tolerance=0.05, limits=live)
+    assert s4.action == CONTINUE
+
+
+def test_a_run_that_limits_its_looks_still_takes_large_steps():
+    """With a limited number of looks each look spends alpha, so the steps have to be large; only a decision that
+    rests on less than one chunk of data is capped (RULE_VERSION 11). Kept for runs that set --stop-looks."""
+    limited = Limits(max_replicas=10, max_ns=2000.0, budget_ns=20000.0, chunk_ns=100.0, stop_looks=3, t_dist=True)
+    spread = [ItemState(f"rama:A:{r}", {"ppII": 0.25}, 0.25, 0.60, [6, 7, 5], False) for r in (2, 3, 4)]
+    first = next_step(spread, 3, 1.0, look=1, tests_before=0, z=2.394, tolerance=0.05, limits=limited)
+    assert first.ns == 101.0                       # from 1 ns of data: at most one chunk
+    later = next_step(spread, 3, 101.0, look=2, tests_before=0, z=2.394, tolerance=0.05, limits=limited)
+    assert later.ns > 1000.0                       # from a chunk of data: a large step, as before

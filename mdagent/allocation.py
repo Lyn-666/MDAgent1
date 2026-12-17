@@ -53,7 +53,10 @@ class Limits:
     give_up_factor: float = 3.0
     margin: float = 1.2
     final_margin: float = 1.6
-    stop_looks: int = 3
+    # 0 (the default since 2026-12-17, the user's decision): look every chunk_ns, as often as needed. The
+    # caller's intervals must then hold at any number of looks (uncertainty: the "sequence" criterion).
+    # A positive number: at most that many looks may stop, and the intervals are calibrated for that many.
+    stop_looks: int = 0
     min_transitions: int = 4
     # Student's t (n - 1 degrees of freedom) instead of z where the replica spread is real. True when z is the
     # factor of a confidence interval; False for the plain standard-error criterion (z = 1 is not an interval).
@@ -154,7 +157,13 @@ def allocate(items: list, n: int, ns: float, z: float, tolerance: float, max_n: 
 #   so it no longer cuts away the part with the changes.
 # 9 (2026-11-24): structure stability stops only when the departure-rate bound reaches its goal (default 10 per µs).
 # 10 (2026-12-03): when the user set the limits, nothing is given up early; the run goes to the limits.
-RULE_VERSION = 10
+# 11 (2026-12-17): a decision that rests on less than one chunk of data commits at most one chunk: with the live
+#   default limits the old rule put a replica's whole 2 us into one round after a 1 ns look, and nothing looks
+#   inside a round.
+# 12 (2026-12-17, the user's decision): no limit on the number of looks; look every chunk_ns instead (stop_looks
+#   0). A round is then one chunk, and the intervals are a confidence sequence, which holds however often it is
+#   read (uncertainty.Precision criterion "sequence"), instead of a Bonferroni split over a set number of looks.
+RULE_VERSION = 12
 
 
 def stuck_projection(n: int, ns: float, z: float, tolerance: float) -> tuple[float, float, float]:
@@ -297,16 +306,19 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
     if not planning and all(i.converged for i in active):
         return Step(STOP, n, ns, "every item that plain MD can answer is precise enough and adequately sampled"
                     + left_out, planning, "converged", aside)
-    if tests >= limits.stop_looks:
+    if limits.stop_looks and tests >= limits.stop_looks:
         return Step(INSUFFICIENT, n, ns, "the largest number of looks is reached before the precision" + left_out,
                     planning, "looks_used", aside)
     if spent >= limits.budget_ns - 1e-9 or (ns >= max_ns - 1e-9 and n >= max_n):
         return Step(INSUFFICIENT, n, ns, "the budget is used up before the precision" + left_out, planning,
                     "budget_used", aside)
-    last = tests == limits.stop_looks - 1          # the next look is the last one that may stop
+    # With a fixed look interval there is no last look; the larger margin is for the run that may only
+    # look a set number of times, where there is no second chance.
+    last = limits.stop_looks > 0 and tests == limits.stop_looks - 1
     margin = limits.final_margin if last else limits.margin
     adequate = all(i.transitions and min(i.transitions) >= limits.min_transitions for i in active)
     new_n, new_ns = n, ns
+    blind = False      # the data gave no usable projection: the next round is a step, not a plan
     if not adequate:
         new_ns = min(max_ns, (4 if last else 2) * ns)
         if new_ns <= ns + 1e-9:
@@ -348,6 +360,10 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
             if limits.use_limits:
                 plan = (max_n, max_ns, 0.0)               # the user's limits: run them (the budget check below holds)
             elif spent < limits.budget_ns / 4:
+                # Too little data to give up on, and none to plan from: run a quarter of the budget and look
+                # again. Large steps are deliberate (only three looks may stop), but a step decided from less
+                # than a chunk of data is capped below, where the reason is written out.
+                blind = True
                 plan = (n, min(max_ns, max(2 * ns, limits.budget_ns / 4 / n)), 0.0)
             else:
                 need = "no allocation within the limits reaches it" if plan is None else \
@@ -356,16 +372,30 @@ def _next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: 
                             f"({limits.budget_ns:g} ns), so more plain MD will not reach the precision" + left_out,
                             planning, "hopeless", aside)
         new_n, new_ns = plan[0], min(max_ns, plan[1] * margin)
-        why = (f"projected: {new_n} replicas of {plan[1]:.3g} ns reach the precision for the least compute "
+        why = ("" if blind else
+               f"projected: {new_n} replicas of {plan[1]:.3g} ns reach the precision for the least compute "
                f"(plus a {margin - 1:.0%} margin)")
+    # How far one round may reach. With a fixed look interval (stop_looks 0, the default since 2026-12-17) a
+    # round is one chunk: the agent re-plans every chunk_ns, so it never commits more than one chunk of
+    # simulation that nothing looks at, and the plan above only decides whether to go on and with how many
+    # replicas. Where the number of looks is limited instead, the steps have to be large (each look spends
+    # alpha), and only a decision that rests on less than one chunk of data is capped: that is the first look,
+    # which with the live defaults sees 1 ns of the 2 us a replica may run and would otherwise plan 2000 times
+    # past its own data. Case 1 of the case studies ran into exactly that and committed 3 x 1999 ns in one
+    # round, about four days on one GPU (RULE_VERSION 11, kept for runs that set --stop-looks).
+    if not limits.stop_looks or ns < limits.chunk_ns - 1e-9:
+        new_ns = min(new_ns, ns + limits.chunk_ns)
     if new_n * new_ns > limits.budget_ns:            # stay inside the budget
         new_ns = max(ns, limits.budget_ns / new_n)
         if new_n * new_ns > limits.budget_ns + 1e-9:
             new_n, new_ns = n, min(max_ns, limits.budget_ns / n)
     if new_n == n and new_ns <= ns + 1e-9:
         new_ns = min(max_ns, ns + limits.chunk_ns)
+    if blind:   # Written after the clamps above, so that it states the length that will really run.
+        why = ("the data so far projects no allocation within the limits that reaches the precision, and it is "
+               f"too little to give up on: running {new_n} replicas to {new_ns:.3g} ns and looking again")
     return Step(CONTINUE, new_n, round(new_ns, 6), why + left_out, planning,
-                "projected" if adequate else "too_few_changes", aside)
+                "too_little_data" if blind else ("projected" if adequate else "too_few_changes"), aside)
 
 
 def next_step(items: list, n: int, ns: float, look: int, tests_before: int, z: float, tolerance: float,

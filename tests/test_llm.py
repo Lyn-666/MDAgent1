@@ -32,7 +32,7 @@ def test_to_argv_only_sets_what_the_plan_changes():
                     "--forcefield", "amber19", "--ion-conc", "0.1", "--cation", "K+", "--max-ns", "0.3",
                     "--check-protonation"]
     args = build_parser().parse_args(argv)
-    assert args.ph == 7.0 and args.replicas == 3  # Untouched options keep their defaults.
+    assert args.ph == 7.0 and args.replicas == 5  # Untouched options keep their defaults.
 
 
 def test_to_argv_residue_target():

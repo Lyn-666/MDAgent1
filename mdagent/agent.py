@@ -107,6 +107,10 @@ class RunState:
         """The precision the goal asks for, with the number of decision points this budget allows."""
         g = self.the_goal()
         if g.allocation == "projection":
+            if not g.stop_looks:
+                # It looks every extend_ns, as often as needed, so the interval has to hold at any number of
+                # looks: a confidence sequence (the user's decision, 2026-12-17).
+                return Precision(epsilon=g.precision, criterion="sequence", alpha=g.alpha)
             # The agent may stop at no more than stop_looks looks, so its intervals are calibrated for that many.
             return Precision(epsilon=g.precision, criterion="confidence", alpha=g.alpha, looks=g.stop_looks)
         factor = g.extend_factor if "extend" in g.permissions else 1.0
@@ -212,14 +216,16 @@ class Goal:
     extend_factor: float = 2.0      # extend may run to this many times the first budget.
     # How time is spent (allocation.py). "rounds": every round adds extend_ns to every replica, as before.
     # "projection": the agent decides how many replicas, how long and when to stop, for the least compute;
-    # it looks at most stop_looks times (after one planning look) and its intervals are calibrated for that.
+    # it looks every extend_ns, as often as needed (stop_looks 0), and its intervals are a confidence sequence.
     allocation: str = "rounds"
     budget_ns: float = 0.0          # production ns of all replicas together; 0: replicas x max_ns
     # The user set the length limit (or a total budget) in their own words. Then the agent runs to those limits
     # before it gives up on items that never changed state (the user's decision, 2026-12-03): it still stops
     # early when the results are precise enough.
     user_limits: bool = False
-    stop_looks: int = 3
+    # 0 (the user's decision, 2026-12-17): look every extend_ns, no limit on how many looks. A positive number:
+    # at most that many looks may stop, with the intervals calibrated for that many (Bonferroni).
+    stop_looks: int = 0
     hold_ps: float = 100.0          # event_seen: the new state must last this long to count as seen.
     seen_in: int = 1                # event_seen: in how many replicas the change must be seen.
     rate_rel_error: float = 0.25    # backbone_basins: largest relative error of the leading transition rates.

@@ -105,14 +105,22 @@ class Targets:
 class Design:
     """What every method may do. The same for all arms, so the comparison is fair."""
 
-    replicas: int = 3              # the agent starts here (the same as the chat plan of a live run)
+    replicas: int = 5              # the agent starts here (the same as the chat plan of a live run)
     sequential: tuple = (4, 8)     # Sequential-CI arms: this many replicas each, fixed
     doubling: tuple = (4, 8)       # Doubling-CI arms: fixed replicas, looks at chunk_ns, 2 chunk_ns, 4 chunk_ns, ...
     chunk_ns: float = 5.0          # sequential_ci looks every chunk_ns; also the agent's first look
     max_ns: float = 100.0          # per replica (the pool length)
     budget_ns: float = 800.0       # production ns, all replicas together, for the adaptive arms
     max_replicas: int = 8
-    agent_looks: int = 3           # the agent's intervals are calibrated for at most this many looks
+    # 0 (the user's decision, 2026-12-17): the agent looks every chunk_ns, as often as needed, and its intervals
+    # are a confidence sequence (valid however often they are read). A positive number: at most that many looks
+    # may stop, with the intervals calibrated for that many (Bonferroni).
+    agent_looks: int = 0
+    # The ruler every arm is measured with (the user's decision, 2026-12-17: the same one for all of them).
+    # "sequence": a confidence sequence for every arm that looks more than once, so the agent is not held to a
+    # stricter standard than the baselines it is compared with. "bonferroni": alpha split over the looks each arm
+    # plans, which is what the arms used until 2026-12-17 and what an arm with a single look still uses.
+    criterion: str = "sequence"
     families: tuple = (1, 4, 8)    # fixed plans: Fixed-Long (1) and Fixed-Parallel (4, 8)
     scan_ns: float = 5.0           # fixed plans are scanned in steps of this length
     burn_in_ns: float = 0.0        # left out of every estimate (still paid for)
@@ -504,10 +512,29 @@ class Trial:
     items: dict = field(default_factory=dict)
 
 
-def _snapshot(pool, order, n, ns, design, targets, ref, z):
+def arm_z(design, targets, looks: int | None) -> tuple:
+    """The interval factor of one arm, and whether Student's t belongs to it.
+
+    looks: how many looks that may stop the arm plans; None means "as often as it likes". One look needs no
+    correction at all. Any other arm gets the design's ruler: a confidence sequence (valid however often it is
+    read, so it also covers "as often as it likes"), or alpha split over its looks.
+    """
+    from .uncertainty import Precision
+
+    if looks == 1:
+        return z_bonferroni(targets.alpha, 1), design.t_dist
+    if design.criterion == "sequence":
+        # Student's t belongs to the Bonferroni interval; the sequence is already wider (uncertainty.Precision).
+        return Precision(epsilon=targets.population, criterion="sequence", alpha=targets.alpha).z, False
+    return z_bonferroni(targets.alpha, looks or 1), design.t_dist
+
+
+def _snapshot(pool, order, n, ns, design, targets, ref, z, t_dist=None):
+    """t_dist: None uses the design's setting; an arm whose interval is not a Bonferroni one passes False."""
+    td = design.t_dist if t_dist is None else t_dist
     ests = {k: estimate(pool, k, order[:n], ns, design) for k in pool.labels}
-    online = {k: judge_online(e, z, targets, design.t_dist) for k, e in ests.items()}
-    offline = {k: compare_to_reference(e, ref[k], z, targets, design.t_dist) for k, e in ests.items()}
+    online = {k: judge_online(e, z, targets, td) for k, e in ests.items()}
+    offline = {k: compare_to_reference(e, ref[k], z, targets, td) for k, e in ests.items()}
     return ests, online, offline
 
 
@@ -535,12 +562,12 @@ def _close(trial, pool, design, targets, ests, online, offline, n, ns, looks, mo
 
 
 def run_sequential_ci(pool, order, design, targets, ref, model, n: int) -> Trial:
-    z = z_bonferroni(targets.alpha, design.sequential_looks(n))
+    z, t_dist = arm_z(design, targets, design.sequential_looks(n))
     ns, looks, t = design.chunk_ns, 0, Trial(f"sequential_ci_{n}")
     cap = min(design.max_ns, design.budget_ns / n, pool.ns_per_replica)
     while True:
         looks += 1
-        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z)
+        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z, t_dist)
         t.path.append((cost_mod.of([ns] * n, model, looks=looks).compute_ns,
                        max(offline[k]["population_error"] for k in pool.labels),
                        all(offline[k]["populations"] for k in pool.labels)))
@@ -571,10 +598,10 @@ def run_doubling_ci(pool, order, design, targets, ref, model, n: int) -> Trial:
     every doubling of the length; Bonferroni over those looks. It separates the value of looking rarely, which
     this rule also has, from the value of the agent's allocation."""
     sched = doubling_schedule(design, n, pool.ns_per_replica)
-    z = z_bonferroni(targets.alpha, len(sched))
+    z, t_dist = arm_z(design, targets, len(sched))
     t = Trial(f"doubling_ci_{n}")
     for looks, ns in enumerate(sched, 1):
-        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z)
+        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z, t_dist)
         t.path.append((cost_mod.of([ns] * n, model, looks=looks).compute_ns,
                        max(offline[k]["population_error"] for k in pool.labels),
                        all(offline[k]["populations"] for k in pool.labels)))
@@ -588,17 +615,20 @@ def run_doubling_ci(pool, order, design, targets, ref, model, n: int) -> Trial:
 
 def run_agent(pool, order, design, targets, ref, model) -> Trial:
     """The agent: allocation.next_step, the same rule the live run loop uses."""
-    z = z_bonferroni(targets.alpha, design.agent_looks)
+    from .uncertainty import Precision
+
+    # The same interval the live run uses (agent.RunState.precision), and the same ruler as every other arm.
+    z, t_dist = arm_z(design, targets, design.agent_looks or None)
     limits = Limits(max_replicas=min(design.max_replicas, len(order)),
                     max_ns=min(design.max_ns, pool.ns_per_replica), budget_ns=design.budget_ns,
                     chunk_ns=design.chunk_ns, patience_ns=design.patience_ns, give_up_factor=design.give_up_factor,
                     margin=design.margin, final_margin=design.final_margin, stop_looks=design.agent_looks,
-                    min_transitions=targets.min_transitions, t_dist=design.t_dist,
+                    min_transitions=targets.min_transitions, t_dist=t_dist,
                     spread_level=design.spread_level)
     n, ns, looks, tests, t = design.replicas, design.chunk_ns, 0, 0, Trial("agent")
     while True:
         looks += 1
-        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z)
+        ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z, t_dist)
         t.path.append((cost_mod.of([ns] * n, model, looks=looks).compute_ns,
                        max(offline[k]["population_error"] for k in pool.labels),
                        all(offline[k]["populations"] for k in pool.labels)))
@@ -620,17 +650,17 @@ def run_pilot_fixed(pool, order, design, targets, ref, model) -> Trial:
     """A practitioner's plan: a pilot of design.replicas x chunk_ns, one projection (the agent's own `allocate`, with
     the same margin), then that fixed plan run to the end and judged once. Without enough state changes in the
     pilot, or with no plan within the limits, it runs its replicas for the whole budget, as people do."""
-    z1 = z_bonferroni(targets.alpha, 1)          # one look that may stop: the final one
+    z1, t_dist = arm_z(design, targets, 1)       # one look that may stop: the final one
     n, ns, t = design.replicas, design.chunk_ns, Trial("pilot_fixed")
     max_n, max_ns = min(design.max_replicas, len(order)), min(design.max_ns, pool.ns_per_replica)
-    ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z1)
+    ests, online, offline = _snapshot(pool, order, n, ns, design, targets, ref, z1, t_dist)
     t.path.append((cost_mod.of([ns] * n, model, looks=1).compute_ns,
                    max(offline[k]["population_error"] for k in pool.labels),
                    all(offline[k]["populations"] for k in pool.labels)))
     adequate = all(min(ests[k]["transitions"]) >= targets.min_transitions for k in pool.labels)
     plan = (allocate([{"within": ests[k]["within"], "between": ests[k]["between"],
                        "cut_ns": ests[k].get("cut_ns", 0.0)} for k in pool.labels], n, ns, z1,
-                     targets.population, max_n, max_ns, pool.equilibration_ns, design.t_dist, design.spread_level)
+                     targets.population, max_n, max_ns, pool.equilibration_ns, t_dist, design.spread_level)
             if adequate else None)
     if plan is None:
         m, length = n, min(max_ns, design.budget_ns / n)

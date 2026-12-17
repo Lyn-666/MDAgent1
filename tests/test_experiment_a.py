@@ -107,7 +107,9 @@ def test_the_experiment_runs_every_arm_and_writes_its_report(tmp_path):
     for t in out["arms"]["agent"]:
         assert t["decision"] in ("STOP", "INSUFFICIENT_EVIDENCE")
         assert t["outcome"] in ("correct_stop", "false_stop", "correct_insufficient", "over_cautious")
-        assert t["cost"]["compute_ns"] > 0 and t["looks"] <= SMALL.agent_looks + 1   # + the planning look
+        # agent_looks 0: a look every chunk, as often as needed, so only the budget bounds how many.
+        most = SMALL.agent_looks + 1 if SMALL.agent_looks else SMALL.budget_ns / SMALL.chunk_ns
+        assert t["cost"]["compute_ns"] > 0 and t["looks"] <= most
         assert t["steps"][0]["planning"]                                           # the first look only plans
         assert set(t["items"]) == {"model1"}
     assert out["verdict"]["result"] in ("supported", "not_supported", "reference_inadequate")

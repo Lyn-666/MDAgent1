@@ -88,9 +88,13 @@ Runs continue in the background when you close the chat. Ask later: "status of r
 
 ## Defaults
 
-3 starting replicas, at most 10 replicas × 2 µs; 300 K, CHARMM36m, 0.15 M NaCl, pH 7, 1.0 nm cubic box. Change any of them in your sentence. If you set limits yourself, Auto-MD runs up to them unless it is precise earlier. With several GPUs, replicas run in parallel (`--gpus 0,2` to choose).
+5 starting replicas, at most 10 replicas × 2 µs; 300 K, CHARMM36m, 0.15 M NaCl, pH 7, 1.0 nm cubic box. Change any of them in your sentence. If you set limits yourself, Auto-MD runs up to them unless it is precise earlier. With several GPUs, replicas run in parallel (`--gpus 0,2` to choose).
 
 ## When it stops
+
+Auto-MD checks every 5 ns per replica whether the goal is reached (`--look-every`, 1 ns also works) and then
+goes on, adds replicas, or stops. It may check as often as it likes: the intervals it reports are a confidence
+sequence, which stays valid however often it is read.
 
 Target reached, precision reached, budget used up, plain MD stalled, or you stop it. If the data cannot answer the question, the report says **insufficient evidence**, explains why, and names how much more simulation would be needed.
 

@@ -85,9 +85,12 @@ def _precision(state: dict):
     from .uncertainty import Precision, planned_looks
 
     goal, loop = state.get("goal") or {}, state.get("loop") or {}
-    if goal.get("allocation") == "projection":   # as RunState.precision(): calibrated for the stop looks
+    if goal.get("allocation") == "projection":   # as RunState.precision()
+        looks = goal.get("stop_looks", 0)
+        if not looks:   # looks every extend_ns, as often as needed: a confidence sequence
+            return Precision(epsilon=goal.get("precision", 0.05), criterion="sequence", alpha=goal.get("alpha", 0.05))
         return Precision(epsilon=goal.get("precision", 0.05), criterion="confidence", alpha=goal.get("alpha", 0.05),
-                         looks=goal.get("stop_looks", 3))
+                         looks=looks)
     factor = goal.get("extend_factor", 2.0) if "extend" in (goal.get("permissions") or []) else 1.0
     return Precision(epsilon=goal.get("precision", 0.05), criterion=goal.get("criterion", "standard_error"),
                      alpha=goal.get("alpha", 0.05),
@@ -283,13 +286,19 @@ def _decision_section(state: dict, T) -> list:
     loop = state.get("loop") or {}
     start = notes.get("replicas_at_start", state.get("n_replicas"))
     budget = goal.get("budget_ns") or start * loop.get("max_ns", 0)
+    n_looks = goal.get("stop_looks", 0)
+    how_zh = (f"之后最多再看 {n_looks} 次，区间按这个次数校准。" if n_looks else
+              f"之后每 {_ns(loop.get('extend_ns', 0))} ns 查看一次，次数不限；区间用置信序列，看多少次都成立。")
+    how_en = (f"After it, at most {n_looks} looks, with intervals calibrated for that many. " if n_looks else
+              f"After it, a look every {_ns(loop.get('extend_ns', 0))} ns, as often as needed; the intervals are a "
+              f"confidence sequence, which holds however often it is read. ")
     L = [T("## agent 的决策", "## The agent's decisions"), "",
          T(f"- **开始：** {start} 条重复，每条 {_ns(loop.get('first_ns', 0))} ns。这一次查看只用来规划，不允许停，"
-           f"所以不消耗显著性水平。之后最多再看 {goal.get('stop_looks', 3)} 次，区间按这个次数校准。"
+           f"所以不消耗显著性水平。{how_zh}"
            f"限制：总预算 {_ns(budget)} ns，每条最多 {_ns(loop.get('max_ns', 0))} ns，最多 {goal.get('max_replicas', 10)} 条。",
            f"- **Start:** {start} replicas of {_ns(loop.get('first_ns', 0))} ns. This look only plans and may not "
-           f"stop, so it spends none of alpha. After it, at most {goal.get('stop_looks', 3)} looks, with intervals "
-           f"calibrated for that many. Limits: {_ns(budget)} ns in total, {_ns(loop.get('max_ns', 0))} ns per replica, "
+           f"stop, so it spends none of alpha. {how_en}"
+           f"Limits: {_ns(budget)} ns in total, {_ns(loop.get('max_ns', 0))} ns per replica, "
            f"{goal.get('max_replicas', 10)} replicas.")]
     for a in notes.get("actions", []):
         if a.get("phase") == "plain_md":

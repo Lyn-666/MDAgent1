@@ -13,10 +13,7 @@ Build the peptide Ac-AAAAA-NH2 and give the Ramachandran basin populations of re
 ```
 
 The sentence is fixed by the preregistration and may not be reworded. It quotes the five regions so that the
-language model only has to copy them.
-
-If the chat asks a question before it shows a plan, answer with the default it proposes, and write the question and
-your answer into the result below.
+language model only has to copy them. If the chat asks a question before it shows a plan, answer with the default it proposes, and write the question and your answer into the result below.
 
 ## Check the plan before you confirm
 
@@ -63,20 +60,28 @@ python -m mdagent diagnose --run runs/case1_automd --each-round | tee case_studi
 - Auto-MD stops with **target reached**, and
 - `compare` says the two runs give the same answer within 0.05 for **every basin of every residue**.
 
-**Report:** Auto-MD's compute, the control's compute, and Auto-MD's compute as a share of its budget. As context
-only (other force field, so not a criterion): the populations Graf 2007 fitted from the J couplings.
+**Report:** Auto-MD's compute, the control's compute, and Auto-MD's compute as a share of its budget. As context only (other force field, so not a criterion): the populations Graf 2007 fitted from the J couplings.
 
 ## Why this system
 
-The peptide is Ac-AAAAA-NH2, built from its sequence, with no structure file. Its residues are chain A, numbered 1
-to 5; the caps get no number. Measured: the Ramachandran basin populations of residues 2, 3 and 4.
-
-Short alanine peptides are the standard test of backbone sampling. Graf et al. (J. Am. Chem. Soc. 2007, 129, 1179,
-[doi:10.1021/ja0660406](https://doi.org/10.1021/ja0660406)) measured the J couplings of Ala3 to Ala7 and fitted the
-backbone populations, and force-field papers reuse those data. Graf reports about 90 % PPII and about 10 % extended
-beta, so this case separates PPII from beta at phi = -100 degrees; with Auto-MD's default regions PPII sits inside
-beta and one basin would hold almost everything.
+The peptide is Ac-AAAAA-NH2, built from its sequence, with no structure file. Its residues are chain A, numbered 1 to 5; the caps get no number. Measured: the Ramachandran basin populations of residues 2, 3 and 4. Short alanine peptides are the standard test of backbone sampling. Graf et al. (J. Am. Chem. Soc. 2007, 129, 1179,[doi:10.1021/ja0660406](https://doi.org/10.1021/ja0660406)) measured the J couplings of Ala3 to Ala7 and fitted the backbone populations, and force-field papers reuse those data. Graf reports about 90 % PPII and about 10 % extended beta, so this case separates PPII from beta at phi = -100 degrees; with Auto-MD's default regions PPII sits inside beta and one basin would hold almost everything.
 
 ## Result
 
-(to be filled in after the run)
+**First attempt, 2026-12-17, on `paper-freeze-1`: abandoned, and it changed a rule.** The chat filled in exactly
+the preregistered settings and asked nothing back (`rama:A:2;rama:A:3;rama:A:4`, the five regions unchanged,
+projection allocation, all other settings default). Round 1 ran its 1 ns per replica. The agent then committed
+**3 replicas x 1999 ns in a single round** — the whole per-replica limit, about four days on one GPU, for a
+question that tens of nanoseconds answer — and nothing looks at the data inside a round, so it could not have
+stopped earlier.
+
+The cause and the rule change are in section 9.1 of [../../docs/preregistration.md](../../docs/preregistration.md):
+after a 1 ns look the three replicas had not mixed, no allocation within the limits was projected to reach 0.05,
+and the branch for "too little data to give up on" asked for a quarter of the budget per replica. Since
+`RULE_VERSION` 11 a decision that rests on less than one chunk of data may commit at most one chunk, so the same
+look now asks for 101 ns.
+
+This attempt is not the case's run: the case runs again on `paper-freeze-2`. Nothing about the system, the
+sentence or the pass criteria changed.
+
+**The real run:** (to be filled in)

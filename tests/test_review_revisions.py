@@ -164,7 +164,8 @@ def test_fresh_pools_make_every_trial_independent_and_use_the_truth():
 
 def test_disjoint_groups_share_no_replica():
     pool = model_pool([([0.7, 0.3], 8.0)], n_replicas=20, ns=40.0, seed=0)
-    d = Design(families=(1, 4), sequential=(4,), doubling=(), max_ns=40.0, budget_ns=320.0, scan_ns=10.0, max_replicas=4)
+    d = Design(families=(1, 4), sequential=(4,), doubling=(), max_ns=40.0, budget_ns=320.0, scan_ns=10.0,
+               replicas=4, max_replicas=4)   # 4 replicas a trial: 16 usable pool replicas make 4 groups
     out = run(pool, d, Targets(), trials=10, holdout=4, seed=0, disjoint=True)
     assert out["independence"]["mode"] == "disjoint_groups" and out["trials"] == 4 == out["independence"]["units"]
 
@@ -230,7 +231,7 @@ def test_the_live_loop_has_a_chinese_message_for_every_step_kind():
     from mdagent.policy import STEP_ZH
 
     assert {"converged", "looks_used", "budget_used", "stuck", "hopeless", "too_few_changes", "projected",
-            "explore_replicas"} <= set(STEP_ZH)
+            "explore_replicas", "too_little_data", "others_done"} <= set(STEP_ZH)
 
 
 # --- fixes after the independent code review (2026-11-23) ------------------------------------------
