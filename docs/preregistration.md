@@ -268,7 +268,9 @@ In this order:
    **Done 2026-12-16;** read the hash with `git rev-list -n 1 paper-freeze-1`.
 4. The held-out synthetic test of section 4 runs with `--heldout-commit` set to that hash. **Done 2026-12-16;**
    the result is in [results_heldout_synthetic.md](results_heldout_synthetic.md): on the held-out families
-   neither "robust" nor "cheaper" is supported.
+   neither "robust" nor "cheaper" is supported. **Repeated on `paper-freeze-2`, 2026-12-17** (new families from
+   the new hash): [results_heldout_synthetic_freeze2.md](results_heldout_synthetic_freeze2.md). Again neither is
+   supported; no arm that looks more than once stopped wrongly in any of the 24 families.
 5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-2`; it was `paper-freeze-1` until
    section 9 changed the rules on 2026-12-17). Case 4 runs after case 3.
    The order of the others is free.
