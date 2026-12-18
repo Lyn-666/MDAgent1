@@ -6,6 +6,10 @@ and pass criteria of section 5 on 2026-12-16, all tests passed (439 of 439), and
 case studies are done. If a bug is found after the freeze, fix it, make a new tag, run everything again, and report
 both runs.
 
+**Since 2026-12-17 the binding tag is `paper-freeze-2`** (commit `e690965b9f2e9ca145a7aefe5463945b7237ceb9`, 441 of
+441 tests passed). The first real case study found a fault in the rules; section 9 says what changed and why.
+Sections 3 and 5 did not change.
+
 ## 1. Claims
 
 The paper makes three claims about the agent (`allocation.next_step`, the projection allocation of live runs).
@@ -265,7 +269,8 @@ In this order:
 4. The held-out synthetic test of section 4 runs with `--heldout-commit` set to that hash. **Done 2026-12-16;**
    the result is in [results_heldout_synthetic.md](results_heldout_synthetic.md): on the held-out families
    neither "robust" nor "cheaper" is supported.
-5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-1`). Case 4 runs after case 3.
+5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-2`; it was `paper-freeze-1` until
+   section 9 changed the rules on 2026-12-17). Case 4 runs after case 3.
    The order of the others is free.
 
 Nothing of sections 3 and 5 changes after step 3.
