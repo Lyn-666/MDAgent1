@@ -172,6 +172,9 @@ class RunState:
 PERMISSIONS = ("extend", "add_replicas", "switch_method", "stop_early")
 # Quantities with an enhanced sampling method (enhanced.py): what metadynamics biases for each.
 BIASABLE = {"chi1_populations": "chi1", "backbone_basins": "backbone"}
+# Quantities that adaptive sampling can answer (populations from a Markov state model of the segments); the
+# advice at the end of a run names adaptive sampling only for these.
+ADAPTIVE = ("chi1_populations", "backbone_basins")
 BIAS_TEXT = {"chi1": ("chi1 上的 metadynamics", "metadynamics on chi1"),
              "backbone": ("φ 和 ψ 上的 metadynamics", "metadynamics on phi and psi")}
 DEFAULT_PERMISSIONS = {
@@ -267,6 +270,10 @@ def no_change_hopeless(report: ResidueReport, ns_done: float, loop: LoopSettings
     if loop.no_flip_patience_ns is not None:
         return ns_done >= loop.no_flip_patience_ns
     n = max(len(report.transitions), 1)
+    if report.quantity == "event":
+        # A change to watch for is answered by one sighting. The changes a population needs for its precision do
+        # not apply: with them, a run that was allowed 2 ns gave up after 1 ns (seen in a chat run, 2026-12-22).
+        return never_changing_hopeless(ns_done * n, (loop.max_ns - ns_done) * n, 1.0)
     p = Precision.of(precision)
     need = changes_needed(n, loop.min_flips_per_replica, p.epsilon if p else None, p.z if p else 1.0)
     return never_changing_hopeless(ns_done * n, (loop.max_ns - ns_done) * n, need)
@@ -769,11 +776,18 @@ def _advice(state: RunState, run_dir: Path, decisions: list[Decision], reports=N
         en.append(f"For plain MD to reach the precision, each replica needs at least about {longer} ns (the most "
                   "optimistic estimate from the changes seen so far; the real need may be longer).")
     if slow:
-        zh.append(f"{', '.join(slow)} 在状态之间有来回，只是太慢或各重复不一致：可以提高上限，例如说“把 {name} 加长到 {longer} ns”；"
-                  f"也可以用自适应采样再跑（从访问少的状态的帧重新起跑），说“用自适应采样重新跑 {name}”。")
+        zh.append(f"{', '.join(slow)} 在状态之间有来回，只是太慢或各重复不一致：可以提高上限，例如说“把 {name} 加长到 {longer} ns”")
         en.append(f"{', '.join(slow)} change state, but too slowly or differently between replicas: you can raise the "
-                  f"limit, for example \"run {name} to {longer} ns\"; or run it again with adaptive sampling (restart "
-                  f"from frames of rarely visited states): say \"run {name} again with adaptive sampling\".")
+                  f"limit, for example \"run {name} to {longer} ns\"")
+        if state.quantity in ADAPTIVE and state.sampling != "adaptive":
+            # Only where adaptive sampling exists (cmd_run refuses it for the other quantities), and not to a
+            # run that already is one.
+            zh.append(f"；也可以用自适应采样再跑（从访问少的状态的帧重新起跑），说“用自适应采样重新跑 {name}”。")
+            en[-1] += (f"; or run it again with adaptive sampling (restart from frames of rarely visited states): "
+                       f"say \"run {name} again with adaptive sampling\".")
+        else:
+            zh.append("。")
+            en[-1] += "."
     if never and state.quantity in BIASABLE:
         zh.append(f"{', '.join(never)} 一次都没有变化：自适应采样只能从已经见过的状态出发，帮不上忙。建议用增强采样，"
                   f"可以说“用增强采样继续 {name}”。")
@@ -795,6 +809,24 @@ def _advice(state: RunState, run_dir: Path, decisions: list[Decision], reports=N
     zh.append("这些都要你确认后才会做。")
     en.append("Nothing of this is done without your confirmation.")
     return "".join(zh), " ".join(en)
+
+
+def _where_seen(reports, decisions: list[Decision]) -> tuple[str, str]:
+    """In which replicas and when each change was seen (Chinese, English), for the message that ends the run."""
+    seen = [r for r in reports or [] if r.quantity == "event" and r.verdict == "ok"]
+    en = " ".join((f"{r.label}: " if len(seen) > 1 else "") + r.reason for r in seen)
+    zh = ""
+    for r in seen:
+        times = (r.extra or {}).get("seen_ns") or []
+        found = [t for t in times if t is not None]
+        if not found:
+            continue
+        zh += ((f"{r.label}：" if len(seen) > 1 else "")
+               + f"{len(times)} 条重复中有 {len(found)} 条看到了，最早在 {min(found):g} ns"
+               + f"（从别的状态进入 {r.extra.get('target_state')} 后保持了至少 {r.extra.get('hold_ps', 0):g} ps）。")
+    if not en:   # No reports at hand (an old caller): the reasons of the decisions, which are in English.
+        en = " ".join(d.reason.replace("Sampled well: ", "") for d in decisions if d.action == "done")
+    return zh or en, en
 
 
 def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Decision], next_ns: float,
@@ -835,12 +867,12 @@ def _post_plain_md_messages(run_dir: Path, state: RunState, decisions: list[Deci
     why_en = {"target_reached": "goal reached", "stalled": "sampling stalled", "budget_exhausted": "budget used up",
               "not_reachable": "not reachable within the limit", "insufficient_evidence": "insufficient evidence"}[reason]
     if not need and state.quantity == "event_seen":
-        seen = "；".join(d.reason.replace("Sampled well: ", "") for d in decisions if d.action == "done")
+        seen_zh, seen_en = _where_seen(reports, decisions)
         _once(run_dir, state, "plain_done",
-              f"看到了你要的变化，普通 MD 提前停下（每条 {state.ns_done:g} ns，上限 {state.loop.max_ns:g} ns）。{seen}"
+              f"看到了你要的变化，普通 MD 提前停下（每条 {state.ns_done:g} ns，上限 {state.loop.max_ns:g} ns）。{seen_zh}"
               f"轨迹和结果在 {run_dir.resolve()}。",
               f"The change you asked for was seen, so plain MD stopped early ({state.ns_done:g} ns per replica, "
-              f"limit {state.loop.max_ns:g} ns). {seen} Trajectories and results are in {run_dir.resolve()}.", "done")
+              f"limit {state.loop.max_ns:g} ns). {seen_en} Trajectories and results are in {run_dir.resolve()}.", "done")
     elif not need and state.quantity == "structure_stability":
         g = state.the_goal()
         try:

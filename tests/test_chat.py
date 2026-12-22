@@ -409,6 +409,128 @@ def test_a_stopped_run_leaves_a_trace_in_its_log(tmp_path):
     assert "started at" in text and "most recent call first" in text   # The stack shows where it was.
 
 
+def _run_that_ends(project, name, ending):
+    """Start a real process as the chat starts a run: detached, through the program's own entry point (cli.main
+    with the command "run"), so its log gets the real first and last lines. `ending` is what the run does."""
+    runs = Runs(project)
+    code = (f"import sys; sys.path.insert(0, {str(REPO)!r}); from mdagent import cli\n"
+            "def work(args):\n"
+            "    print('Round 1: running 2 replicas', flush=True)\n"
+            f"    {ending}\n"
+            "class Parser:\n"
+            "    def parse_args(self, argv):\n"
+            "        import argparse\n"
+            "        return argparse.Namespace(command='run', func=work)\n"
+            "cli.build_parser = Parser\n"
+            "sys.exit(cli.main([]))")
+    pid = runs.launch(name, [], program=[sys.executable, "-X", "utf8", "-c", code])
+    return runs, pid
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a real crash and a real kill signal, as on Linux and macOS")
+def test_a_run_that_crashed_or_vanished_is_recognized_and_a_stopped_one_is_not(project):
+    # A crash in C code (here: a real segmentation fault). The run's own handler names it in the log.
+    runs, pid = _run_that_ends(project, "crashed", "import faulthandler; faulthandler._sigsegv()")
+    runs.procs[pid].wait(timeout=30)
+    end = runs.broke_off("crashed")
+    assert end["kind"] == "crash" and end["detail"] == "Segmentation fault"
+    assert end["id"] == "crashed#end:crashed.log"
+    assert runs.status("crashed")["state"] == "stopped"      # All the card could say before.
+
+    # Ended from outside with no chance to write anything (the system does this when memory runs out).
+    runs, pid = _run_that_ends(project, "killed", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+    runs.procs[pid].wait(timeout=30)
+    assert runs.broke_off("killed")["kind"] == "gone"
+
+    # Ended by itself with words the chat does not know (as a run that refuses to start does): not broken off.
+    runs, pid = _run_that_ends(project, "refused", "print('The run did not start.'); return 4")
+    assert runs.procs[pid].wait(timeout=30) == 4
+    assert "ended by itself" in (project / "runs" / "refused.log").read_text()
+    assert runs.broke_off("refused") is None
+
+    # Still running: nothing to report. Stopped with the stop button: somebody asked for it, nothing to report.
+    runs, pid = _run_that_ends(project, "asked", "import time; time.sleep(60)")
+    try:
+        for _ in range(100):
+            if "Round 1" in (project / "runs" / "asked.log").read_text():
+                break
+            time.sleep(0.1)
+        assert runs.broke_off("asked") is None
+        assert runs.stop("asked")
+        runs.procs[pid].wait(timeout=30)
+        assert "most recent call first" in (project / "runs" / "asked.log").read_text()
+        assert runs.broke_off("asked") is None
+    finally:
+        try:
+            oscompat.stop_tree(pid)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def test_only_a_crash_or_a_vanished_process_counts_as_broken_off(project):
+    runs = Runs(project)
+    (project / "runs").mkdir(exist_ok=True)
+    from mdagent.messages import LAST_LINE_NOTE
+
+    start = (f"Process 4242 started at 2026-12-22 14:25:17 ({LAST_LINE_NOTE}).\n"
+             "Round 1: running 3 replicas for 1 ns each.\n")
+    ended = "Process 4242 ended by itself at 2026-12-22 14:30:00.\n"
+    ends = {
+        "finished": start + "Summary\n" + ended,
+        "finished_then_crashed_on_exit": start + "Summary\nFatal Python error: Segmentation fault\n",
+        "ended_with_other_words": start + "The run did not start.\n" + ended,
+        "older_version": "Process 4242 started at 2026-12-22 14:25:17.\nThe run did not start.\n",
+        "vanished": start + "replica 0:  20% of part 0\n",
+        "python_error": start + "Traceback (most recent call last):\nValueError: no\n",   # The run tells the chat itself.
+        "refused": start + "error: the structure check found problems\n",
+        "old_log": "Round 1: running 3 replicas for 1 ns each.\n",                         # Says nothing about its end.
+        "windows_stop": start + "\nStopped by the user at 2026-12-22 15:00:00.\n",
+        "windows_crash": start + "Windows fatal exception: access violation\n\nCurrent thread 0x01 (most recent "
+                                 "call first):\n",
+        "long_log": start + "replica 0:  20% of part 0\n" * 5000 + "Fatal Python error: Bus error\n",
+    }
+    for name, text in ends.items():
+        (project / "runs" / f"{name}.log").write_text(text)
+    found = {name: runs.broke_off(name) for name in ends}
+    assert [n for n, e in found.items() if e] == ["vanished", "windows_crash", "long_log"]
+    assert found["vanished"]["kind"] == "gone" and found["long_log"]["kind"] == "crash"
+    assert found["windows_crash"]["detail"] == "access violation" and found["long_log"]["detail"] == "Bus error"
+    assert runs.broke_off("no_such_run") is None
+
+
+def test_the_conversation_says_once_that_its_run_crashed_and_how_to_go_on(project):
+    a = _assistant(project, ChatAction(action="answer", reply="ok"))
+    conv = a.store.create()
+    with a.store.edit(conv.id) as c:
+        c.runs.append("demo")
+    (project / "runs").mkdir(exist_ok=True)   # The chat files are in runs/.chats.
+    log = project / "runs" / "demo.log"
+    from mdagent.messages import LAST_LINE_NOTE
+
+    log.write_text(f"Process 4242 started at 2026-12-22 14:25:17 ({LAST_LINE_NOTE}).\n"
+                   "replica 1:  20% of part 0 (1 ns)\n"
+                   "Fatal Python error: Segmentation fault\n\nCurrent thread 0x01 (most recent call first):\n")
+    new = a.sync(conv.id, "en")
+    assert len(new) == 1 and new[0]["run"] == "demo" and new[0]["id"] == "demo#end:demo.log"
+    assert "crashed" in new[0]["text"] and "Segmentation fault" in new[0]["text"]
+    assert 'say "continue demo"' in new[0]["text"]
+    assert a.sync(conv.id, "en") == []                                    # Said once, also for a second process:
+    other = Assistant(root=project, backend="claude", runs=Runs(project), call=a.call)
+    assert other.sync(conv.id, "zh") == []
+    assert sum(h.get("id") == "demo#end:demo.log" for h in a.store.find(conv.id).history) == 1
+
+    # The user continues the run. A log that finishes says nothing; one that breaks off again is said again.
+    again = project / "runs" / "demo.resume-1.log"
+    start = f"Process 4243 started at 2026-12-22 15:00:00 ({LAST_LINE_NOTE}).\n"
+    again.write_text(start + "Summary\nProcess 4243 ended by itself at 2026-12-22 15:10:00.\n")
+    os.utime(again, (time.time() + 5, time.time() + 5))
+    assert a.sync(conv.id, "en") == []
+    again.write_text(start + "replica 1: part 0 runs on CUDA.\n")
+    os.utime(again, (time.time() + 5, time.time() + 5))
+    new = a.sync(conv.id, "zh")
+    assert len(new) == 1 and new[0]["id"] == "demo#end:demo.resume-1.log" and "继续 demo" in new[0]["text"]
+
+
 def test_resume_card_can_switch_to_enhanced_sampling(project):
     run = _finished_run(project)
     action = ChatAction(action="resume", reply="ok", run_name="demo", resume_enhanced_sampling=True,

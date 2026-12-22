@@ -22,6 +22,9 @@ This test asks three questions:
 - **Pictures of the φ/ψ free-energy surface** (`backbone/*_fes.png`) are now drawn in every install.
 - **Fixed: "continue with enhanced sampling" did nothing.** When a run that Auto-MD planned itself ended with the advice to continue with enhanced sampling, and you said so, no enhanced sampling started. It starts now.
 - **The tests no longer fail on their first run on a computer.** The GPU compiler switched the text encoding to ASCII the first time it compiled; the tests now start in UTF-8 mode, as the program does.
+- **Fixed: "stop as soon as this change is seen" ran the wrong plan.** Started from the chat, such a run planned itself and judged the change like a population. It now runs the fixed plan it was meant to: 3 replicas, at most 20 ns each unless you give the numbers, and it stops when the change is seen.
+- **The chat says when a run crashed.** A run that the computer broke off (a crash in the GPU software, an unstable CPU core, memory used up, a power cut) only showed "stopped". The conversation now says what happened and how to go on: say "continue <run name>", and it goes on from the last finished part.
+- **The advice at the end of a run** names adaptive sampling only for the questions it can answer (side-chain and backbone populations), and not to a run that already used it.
 
 **New in 0.1.0b5:**
 
@@ -248,4 +251,4 @@ If the chat is still running, stop it with Ctrl+C and run `mdagent start` again.
 - **`No module named 'mdagent'`:** reinstall in the current folder with `python -m pip install -e .`.
 - **conda hangs at "Collecting package metadata":** add `--solver=libmamba`.
 - **The computer stops responding during `bash scripts/install.sh`:** it has run out of memory; conda needs several GB while it resolves and unpacks the packages. Close other programs and run the script again; it continues where it stopped. The script runs at low priority, unpacks one package at a time, and warns when less than 4 GB is free or when conda has only its old "classic" solver (then first run `conda install -n base -c conda-forge conda-libmamba-solver`, or use Miniforge). In WSL2, give WSL more memory in `.wslconfig`.
-- **Random segmentation faults:** some CPU cores may be unstable. `python scripts/find_bad_cores.py` finds them and prints a `taskset` command that avoids them.
+- **A run crashed ("Segmentation fault"):** the chat says so. Say "continue <run name>"; nothing that was finished is lost. If it happens again and again, some CPU cores may be unstable (some Intel 13th and 14th generation CPUs have this fault). `python scripts/find_bad_cores.py` finds them and prints a `taskset` command that avoids them; start Auto-MD with that command in front (`taskset -c ... mdagent start`), and the runs it starts stay on the good cores.

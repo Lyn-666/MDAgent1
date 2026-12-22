@@ -58,7 +58,7 @@ from pydantic import BaseModel, Field
 from . import backends, oscompat
 from .llm import FLAGS, SWITCHES, RunPlan, to_argv
 from .outputs import host, output_files
-from .messages import read as read_messages
+from .messages import LAST_LINE_NOTE, read as read_messages
 
 INPUT_SUFFIXES = (".pdb", ".parm7", ".prmtop", ".rst7", ".inpcrd")
 SKIP_DIRS = {"runs", "tests", ".git", ".venv", "node_modules", "mdagent.egg-info", "__pycache__"}
@@ -259,6 +259,12 @@ TEXT = {
                    "结果文件会保存在电脑“{host}”的文件夹 {folder} 里。右侧的运行卡片上有下载链接。",
         "resumed": "运行“{name}”已在后台继续（进程 {pid}）。",
         "stopped": "运行“{name}”已停止。",
+        "broke_off_crash": "运行“{name}”在 {when} 意外中断：程序在计算时崩溃了（{detail}）。这是电脑或 GPU 软件的问题，"
+                           "不是你的任务有错。已经算完的部分都保存着：说“继续 {name}”，它会从那里接着跑。"
+                           "如果这样的崩溃反复出现，可能是 CPU 有不稳定的核心（部分 Intel 13、14 代 CPU 有这个问题），"
+                           "见 TESTING.md 末尾的 Troubleshooting。",
+        "broke_off_gone": "运行“{name}”在 {when} 左右中断了，日志里没有留下原因：可能是系统结束了这个进程（例如内存用完），"
+                          "也可能是电脑关机或重启了。已经算完的部分都保存着：说“继续 {name}”，它会从那里接着跑。",
         "was_not_running": "运行“{name}”没有在运行。",
         "downloaded": "已从 PDB 下载 {id}，保存在 {path}。",
         "already_there": "{id} 之前已经下载过，在 {path}。",
@@ -292,6 +298,15 @@ TEXT = {
                    "folder {folder}. The run card on the right has download links.",
         "resumed": "Run '{name}' continues in the background (process {pid}).",
         "stopped": "Run '{name}' stopped.",
+        "broke_off_crash": "Run '{name}' broke off at {when}: the program crashed while it computed ({detail}). "
+                           "This is a fault of the computer or of the GPU software, not of your request. Everything "
+                           "up to the last finished part is saved: say \"continue {name}\" and it goes on from there. "
+                           "If runs crash like this again and again, the CPU may have unstable cores (some Intel "
+                           "13th and 14th generation CPUs do): see \"Troubleshooting\" at the end of TESTING.md.",
+        "broke_off_gone": "Run '{name}' broke off at about {when} and left no reason in its log: the system ended "
+                          "the process (for example when memory ran out), or the computer was switched off or "
+                          "restarted. Everything up to the last finished part is saved: say \"continue {name}\" "
+                          "and it goes on from there.",
         "was_not_running": "Run '{name}' was not running.",
         "downloaded": "Downloaded {id} from the PDB to {path}.",
         "already_there": "{id} was downloaded before; it is in {path}.",
@@ -308,6 +323,13 @@ def t(lang: str, key: str, **kw) -> str:
 
 
 # ---------------------------------------------------------------- runs
+
+# faulthandler, when C code crashes: "Fatal Python error: Segmentation fault" (on Windows also "Windows fatal
+# exception: access violation").
+_FATAL = re.compile(r"^(?:Fatal Python error|Windows fatal exception): (.+)$")
+_STACK = re.compile(r"\(most recent call first\):\s*$")   # faulthandler: a stack (crash or stop signal)
+_ENDED = re.compile(r"^Process \d+ ended by itself at ")   # cli._record_how_the_run_ends, at any orderly end
+
 
 @dataclass
 class Runs:
@@ -372,6 +394,42 @@ class Runs:
             info["plain_md_ns_per_replica"] = round(sum(d.get("rounds_ns", [])), 6)
             info["replicas"] = d.get("n_replicas")
         return info
+
+    def broke_off(self, name: str) -> dict | None:
+        """How a run broke off, when it ended without finishing and without a word to the chat; else None.
+
+        A run that finishes prints "Summary", and one that Python stops with an error tells the chat itself
+        (agent.record_failure). Two other ends left the user with a card that only says "stopped": a crash in C
+        code (the GPU driver, an unstable CPU core), which the run writes to its log as "Fatal Python error",
+        and a process that is gone with no trace at all (ended by the system when memory ran out, or the
+        computer lost power). The traces are written by cli._record_how_the_run_ends: a run that ends by itself,
+        for whatever reason, writes a last line, so only a log that promises this line and does not have it is a
+        run that vanished. A stop signal (the stop button, a shutdown) writes a stack without "Fatal Python
+        error" and is not reported here: somebody asked for that stop.
+        """
+        logs = self._logs(name)
+        if not logs:
+            return None
+        log = logs[-1]
+        try:
+            with open(log, "rb") as f:
+                head = f.read(300).decode("utf-8", errors="replace")
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 65536))   # The end of the log says how the run ended.
+                lines = f.read().decode("utf-8", errors="replace").splitlines()
+            when = log.stat().st_mtime
+        except OSError:
+            return None
+        if any(l.startswith(("Summary", "Traceback", "error:", "Stopped by the user")) for l in lines):
+            return None
+        fatal = next((m.group(1).strip() for m in map(_FATAL.match, lines) if m), None)
+        if fatal is None and (LAST_LINE_NOTE not in head
+                              or any(_ENDED.match(l) or _STACK.search(l) for l in lines)):
+            return None   # An older log, a run that ended by itself, or a stop signal.
+        if self.alive(name):
+            return None
+        return {"id": f"{name}#end:{log.name}", "kind": "crash" if fatal else "gone", "detail": fatal or "",
+                "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(when))}
 
     def result_file(self, name: str, rel: str) -> Path | None:
         """A result file of a run, or None if it is not one. Only listed result files can be downloaded."""
@@ -617,6 +675,12 @@ class Assistant:
                     new.append({"role": "assistant", "text": text, "run": name, "kind": m.get("kind", "info"),
                                 "id": f"{name}#{i}"})
                 conv.seen[name] = len(msgs)
+                # A run that crashed or vanished cannot say so itself: say it here, once for each of its logs.
+                end = self.runs.broke_off(name)
+                if end and not any(h.get("id") == end["id"] for h in conv.history):
+                    new.append({"role": "assistant", "run": name, "kind": "suggestion", "id": end["id"],
+                                "text": f"[{name}] " + t(lang, "broke_off_" + end["kind"], name=name,
+                                                         when=end["when"], detail=end["detail"])})
             conv.history += new
             return new
 

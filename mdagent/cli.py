@@ -247,11 +247,13 @@ def resolve_defaults(args) -> None:
     By default the agent plans (--allocation projection): it chooses how many replicas, how long and when to stop,
     within 10 replicas of at most 2 us, and stops as soon as every result is precise enough. A fixed plan in rounds
     is the default only where the agent should not plan: the user named the method (--mode guided), adaptive
-    sampling (segments restart from chosen frames), or a change to watch for (--quantity event).
+    sampling (segments restart from chosen frames), or a change to watch for (--observe, which makes the quantity
+    "event" later in cmd_run: the chat gives --observe alone, so look at both).
     """
     if getattr(args, "allocation", None) is None:
+        watching = getattr(args, "quantity", "chi1") == "event" or bool(getattr(args, "observe", None))
         planned = (getattr(args, "mode", "auto") == "auto" and getattr(args, "sampling", "continue") == "continue"
-                   and getattr(args, "quantity", "chi1") != "event")
+                   and not watching)
         args.allocation = "projection" if planned else "rounds"
     if getattr(args, "user_limits", None) is None:
         args.user_limits = getattr(args, "max_ns", None) is not None or bool(getattr(args, "budget_ns", 0.0))
@@ -770,13 +772,21 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(line_buffering=True)
     sys.stderr.reconfigure(line_buffering=True)
     args = build_parser().parse_args(argv)
-    if args.command in ("run", "resume"):
+    a_run = args.command in ("run", "resume")
+    if a_run:
         _record_how_the_run_ends()
     try:
         return args.func(args)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    finally:
+        if a_run:
+            # The last line of every run that ends by itself: finished, refused to start, or stopped by an error
+            # (whose text Python prints after this line). A crash or a kill does not get here.
+            from time import strftime
+
+            print(f"Process {os.getpid()} ended by itself at {strftime('%Y-%m-%d %H:%M:%S')}.", flush=True)
 
 
 def _record_how_the_run_ends() -> None:
@@ -784,15 +794,19 @@ def _record_how_the_run_ends() -> None:
 
     A crash in C code (for example in the GPU driver) and a stop signal (SIGTERM, also from the
     chat's stop button) write the Python stack to stderr, which goes to the log. The stop still
-    happens at once. If a run ends with no trace, it was killed with SIGKILL (for example by the
-    system when memory runs out) or the computer lost power.
+    happens at once. A run that ends by itself (finished, refused to start, or stopped by a Python
+    error) writes a last line (in main). If a run ends with none of these, it was killed with SIGKILL (for
+    example by the system when memory runs out) or the computer lost power. The chat reads these
+    traces to tell the user about a run that broke off (chat.Runs.broke_off).
     """
     import faulthandler
     import os
     import signal
     import time
 
-    print(f"Process {os.getpid()} started at {time.strftime('%Y-%m-%d %H:%M:%S')}.")
+    from .messages import LAST_LINE_NOTE
+
+    print(f"Process {os.getpid()} started at {time.strftime('%Y-%m-%d %H:%M:%S')} ({LAST_LINE_NOTE}).")
     try:
         faulthandler.enable()
         faulthandler.register(signal.SIGTERM, chain=True)

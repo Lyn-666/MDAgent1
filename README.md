@@ -86,7 +86,7 @@ Type your question in the chat, for example:
 - *Simulate Ac-AAKAAAAKAA-NH2 and give the helix content of each residue.*
 - *Run exactly 3 replicas of 100 ns at 310 K.*
 
-Runs continue in the background when you close the chat. Ask later: "status of run1", "add two replicas to run1", "stop run1". Add "development test" for a short end-to-end check.
+Runs continue in the background when you close the chat. Ask later: "status of run1", "add two replicas to run1", "stop run1". If the computer breaks a run off (a crash, a power cut), the chat says so; say "continue run1" and it goes on from the last finished part. Add "development test" for a short end-to-end check.
 
 ## Defaults
 

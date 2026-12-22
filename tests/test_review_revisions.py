@@ -352,6 +352,16 @@ def test_by_default_the_agent_plans_within_ten_replicas_of_two_microseconds():
     e = args(replicas=3)
     resolve_defaults(e)
     assert e.replicas == 3
+    # The chat and the documented command give a change to watch for as --observe alone; cmd_run makes the
+    # quantity "event" only afterwards. Until 2026-12-22 such a run planned itself by mistake.
+    from mdagent.cli import build_parser
+
+    f = build_parser().parse_args(["run", "--sequence", "Ac-AAVAA-NH2", "--out", "runs/x", "--observe", "A:3=t",
+                                   "--seen-in", "2", "--max-ns", "1", "--max-replicas", "3"])
+    assert f.quantity == "chi1" and f.allocation is None        # As the command line leaves them.
+    resolve_defaults(f)
+    assert f.allocation == "rounds" and f.replicas == 3 and f.max_ns == 1.0
+    assert _goal_from_args(f).permissions == ["stop_early"] and burn_in_default(f) == "none"
 
 
 def test_when_the_rest_is_done_never_changing_items_do_not_keep_plain_md_going():

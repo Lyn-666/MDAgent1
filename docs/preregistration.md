@@ -16,8 +16,10 @@ two faults that the first end-to-end run of the merged code found. The files tha
 byte-identical to `paper-freeze-2`. Section 9.3 says what changed. Sections 3 and 5 did not change.
 
 **Three faults were found in `paper-freeze-3` on the same day (section 9.4). One of them stops case 4: enhanced
-sampling did not start when the user asked for it. They are fixed on `main` (version 0.1.0b6). No case runs on
-`paper-freeze-3`; the cases wait for the next freeze tag, which the user approves.**
+sampling did not start when the user asked for it. Trying every other function the same way found two more, both
+in the goal "stop when a given change is seen", which no case uses (section 9.5). All are fixed on `main`
+(version 0.1.0b6). No case runs on `paper-freeze-3`; the cases wait for the next freeze tag, which the user
+approves.**
 
 ## 1. Claims
 
@@ -517,3 +519,65 @@ looking at them, and their numbers are not results (every one ended as "not enou
 
 **What did not change.** Sections 3 and 5. The files that decide and estimate are still byte-identical to
 `paper-freeze-2`.
+
+### 9.5 Every other function tried as a new user (2026-12-22)
+
+**Why.** Section 9.4 tried three sampling methods and found three faults. Before a new freeze tag the user asked for
+the rest to be tried the same way: in the new environment, one sentence in the chat (Codex backend), "yes" on the
+card, limits of a few minutes. No case system was used: the peptides `Ac-AAKAA-NH2`, `Ac-AAVAA-NH2`,
+`Ac-AASAA-NH2` and `Ac-AAKAAAAKAA-NH2`, and the proteins 1YRF and 181L.
+
+**What ran, each to its reports.** Secondary structure per residue (helix start). Structure stability with
+clustering on a downloaded protein whose structure check passes (1YRF). A distance between two atoms. Side-chain
+populations on a protein, and then "Yes, continue with enhanced sampling" (metadynamics on chi1, the path of case
+4, now on a protein). A structure check that stops and asks (181L differs from its UniProt entry at two
+positions): the chat showed the problem and no card, and after "I know these differences, go on as it is" it
+showed a card with `--accept-problems`. A run the agent plans with the five regions of case 1 quoted in the
+sentence and a look every 0.25 ns (4 looks), followed by the control run of the case pages typed on the command
+line (8 replicas, `--seed 2`, `--allow none`), `mdagent compare`, `mdagent diagnose --each-round` and
+`mdagent report`. A planned run that reached the user's length limit and then added a replica (5 to 6 replicas).
+A temperature other than the default, the precision level "rough" and clustering from one sentence. Stop and
+continue from the chat. The web page through `mdagent start` (page, history, run card, file and zip downloads; a
+path outside the run is refused) and the terminal chat with its local commands.
+
+**Two faults were found, both in the goal "stop when a given change is seen" (`--observe`). No case uses this
+goal, and both faults are in every freeze so far.**
+
+1. *Started from the chat, such a run planned itself.* The documented default for this goal is the fixed plan in
+   rounds. The defaults were set before `--observe` was read, so the chat's command (`--observe` alone) got the
+   agent's own planning: limits of 10 replicas and 2 us, and the change judged like a population with a precision.
+   Fix: `cli.resolve_defaults` reads `--observe`. The existing test had set the internal value directly; the new one
+   parses the command the chat writes.
+2. *With the fixed plan, the run gave up at half of the length the user had allowed.* The rule that gives up on an
+   item that never changes (`agent.no_change_hopeless`, used by the fixed plan in rounds) counted the changes a
+   population needs for its precision: 4 in every replica, and more for the tolerance. A change to watch for needs
+   one sighting. A run allowed 2 ns per replica stopped after 1 ns with "stalled". Fix: for this goal the rule asks
+   whether the rest of the budget could still show one sighting at the fastest rate the data allow. **This is a
+   change in a file that decides, limited to the goal `event_seen`.** For every other goal the function returns
+   what it returned before (`test_a_change_to_watch_for_is_not_given_up_by_the_rule_for_populations` checks both).
+   The fixed plan is run by case 5 and by the control runs of the cases; the goal of each is a population.
+
+**Three smaller corrections, none of which changes a decision.** (a) The advice at the end of a run offered "run
+it again with adaptive sampling" for every quantity, also where the run command refuses adaptive sampling
+(structure stability, distances) and to a run that already was adaptive (noted in 9.4). It is now offered only for
+side-chain and backbone populations of a run that was not adaptive (`agent._advice`, text only). (b) The Chinese
+message "the change was seen" carried one English sentence; it is now Chinese. (c) A run that the computer breaks
+off told the user nothing (next paragraph).
+
+**A crash, and what the chat now says.** One of the chat runs ended with a segmentation fault inside an OpenMM
+step. The development computer has an Intel Core i9-13900K; its system log holds 55 segmentation faults since
+2026-11-04, and 26 of the 41 that name a CPU are on logical CPUs 8 to 11 (physical cores 16 and 20), the pattern
+of the unstable cores that `scripts/find_bad_cores.py` exists for. That script, run on the same day for 60 s on
+each CPU, found no fault, so the cause is likely but not proven. The run card said "stopped" and the
+conversation said nothing. "Continue <run>" in the chat went on from the finished parts and the run ended
+normally. The chat now adds a message when a run of the conversation crashed in C code or vanished without a word
+(`chat.Runs.broke_off`): what happened, that nothing finished is lost, and the sentence that goes on. A stop the
+user asked for is not reported. **For the cases this means:** a run of several days on this computer can break off
+through no fault of Auto-MD; it is continued with "continue <run>", and the break is written into the case result.
+Keeping the runs off CPUs 8 to 11 (`taskset -c 0-7,12-31`) is a precaution.
+
+**What did not change.** Sections 3 and 5. `allocation.py`, `uncertainty.py`, `policy.py`, `experiment_a.py`,
+`basins.py`, `backbone.py`, `diagnose.py`, `observables.py`, `stability.py`, `msm.py`, `adaptive.py`, `enhanced.py`,
+`reweight.py`, `budget.py`, `cost.py` and `core/` are still byte-identical to `paper-freeze-2`. `agent.py` differs
+from it in exactly the three places named above: the give-up rule for the goal `event_seen`, the text of the
+advice, and the text of the "seen" message.

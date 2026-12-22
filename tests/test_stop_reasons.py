@@ -162,6 +162,26 @@ def test_every_run_that_ends_short_names_a_length(tmp_path):
         assert f"{longer:g} ns" in last["zh"] and f"{longer:g} ns" in last["en"] and "…" not in last["zh"]
 
 
+def test_the_advice_names_adaptive_sampling_only_where_it_exists(tmp_path):
+    """Adaptive sampling answers chi1 and backbone populations only (the run command refuses it for structure
+    stability and distances), and a run that already is one must not be told to use it. Both were seen in real
+    chat runs on 2026-12-22."""
+    from mdagent.agent import _advice
+
+    slow = [Decision("ALA7", "stalled", "", key=("A", 7), cause="insufficient_evidence")]
+    named = {}
+    for quantity in ("chi1_populations", "backbone_basins", "structure_stability", "distance_states",
+                     "secondary_structure", "event_seen"):
+        for sampling in ("continue", "adaptive"):
+            state = _state(tmp_path, ["stop_early"])
+            state.goal["quantity"], state.sampling = quantity, sampling
+            zh, en = _advice(state, tmp_path, slow)
+            assert ("自适应采样" in zh) == ("adaptive sampling" in en)
+            assert "run {} to".format(tmp_path.name) in en and "。。" not in zh and ".." not in en
+            named[quantity, sampling] = "adaptive sampling" in en
+    assert [k for k, v in named.items() if v] == [("chi1_populations", "continue"), ("backbone_basins", "continue")]
+
+
 def test_least_length_is_the_optimistic_need():
     from mdagent.allocation import ItemState, least_length
 

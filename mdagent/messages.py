@@ -14,6 +14,11 @@ import time
 from pathlib import Path
 
 FILE = "messages.jsonl"
+# A run cannot send a message about an end it does not survive (a crash, a kill). Its log says it instead: the
+# first line carries this note (cli._record_how_the_run_ends), and a run that ends by itself writes a last line.
+# The chat takes a log with the note and without the last line as a run that vanished (chat.Runs.broke_off);
+# older logs do not have the note and are left alone.
+LAST_LINE_NOTE = "a last line says when it ends by itself"
 
 
 def post(run_dir: Path, zh: str, en: str, kind: str = "info") -> None:

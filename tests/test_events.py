@@ -60,6 +60,57 @@ def test_the_agent_stops_once_the_change_is_seen_and_suggests_otherwise():
     assert next_ns == 0 and decisions[0].action == "stalled" and decisions[0].cause == "stalled"
 
 
+def test_a_change_to_watch_for_is_not_given_up_by_the_rule_for_populations():
+    """One sighting answers the goal. Judged like a population (4 changes in every replica, and more for the
+    precision), a run that was allowed 2 ns per replica gave up after 1 ns (a chat run, 2026-12-22)."""
+    from mdagent.agent import LoopSettings, decide
+
+    spec = parse_events("A:3=g-")
+    never = [np.zeros(100, dtype=int), np.zeros(100, dtype=int)]          # two replicas, no change at all
+    at_half = diagnose_events([never], spec, 1.0, 0.01)
+    decisions, next_ns = decide(at_half, 1.0, LoopSettings(max_ns=2.0, extend_ns=1.0), may_switch=False,
+                                bias_available=False, may_stop=True)
+    assert decisions[0].action == "extend" and next_ns == 1.0             # 1 ns left can still show it: go on
+    at_limit = diagnose_events([never], spec, 2.0, 0.02)
+    decisions, next_ns = decide(at_limit, 2.0, LoopSettings(max_ns=2.0, extend_ns=1.0), may_switch=False,
+                                bias_available=False, may_stop=True)
+    assert next_ns == 0                                                   # the whole limit was run: it ends here
+    # With much watched and little left, not even one sighting is expected at the fastest rate: stop.
+    late = diagnose_events([never], spec, 16.0, 0.16)
+    decisions, next_ns = decide(late, 16.0, LoopSettings(max_ns=20.0, extend_ns=5.0), may_switch=False,
+                                bias_available=False, may_stop=True)
+    assert next_ns == 0 and decisions[0].cause == "stalled"
+    # A population item with the same data is judged as before: 3 changes at most in the rest, 8 needed.
+    from mdagent.diagnose import ResidueReport
+
+    population = ResidueReport("A", 3, "SER", [0, 0], [], [], 1.0, verdict="no_flip")
+    decisions, next_ns = decide([population], 1.0, LoopSettings(max_ns=2.0, extend_ns=1.0), may_switch=False,
+                                bias_available=False, may_stop=True)
+    assert next_ns == 0 and decisions[0].cause == "stalled"
+
+
+def test_the_message_that_the_change_was_seen_is_in_both_languages(tmp_path):
+    from dataclasses import asdict
+
+    from mdagent.agent import Decision, Goal, LoopSettings, RunState, _post_plain_md_messages
+    from mdagent.messages import read
+    from mdagent.simulate import MDSettings
+
+    spec = parse_events("A:3=t")
+    seen = diagnose_events([[np.array([0] * 30 + [1] * 70), np.zeros(100, dtype=int), np.array([0] * 60 + [1] * 40)]],
+                           spec, 1.0, 0.01, hold_ps=100, seen_in=2)
+    assert seen[0].verdict == "ok"
+    state = RunState(pdb="x", target_description="t", target=[("A", 3)], n_replicas=3, base_seed=1, md=MDSettings(),
+                     loop=LoopSettings(max_ns=1.0), rounds_ns=[1.0],
+                     goal=asdict(Goal(quantity="event_seen", permissions=["stop_early"], seen_in=2)))
+    state.save(tmp_path)
+    _post_plain_md_messages(tmp_path, state, [Decision(seen[0].label, "done", "Sampled well: " + seen[0].reason)],
+                            0.0, seen)
+    last = read(tmp_path)[-1]
+    assert "Seen in 2 of 3 replicas, first at 0.4 ns" in last["en"]         # entered at 0.3 ns and held 100 ps
+    assert "3 条重复中有 2 条看到了，最早在 0.4 ns" in last["zh"] and "Seen in" not in last["zh"]
+
+
 def test_command_line_reads_the_change_goal(tmp_path, capsys):
     from mdagent.cli import _goal_from_args, _target_from_args, build_parser, main
 
