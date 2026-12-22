@@ -24,7 +24,7 @@ Auto-MD answers with a plan card. Confirm only when it shows:
 - that Auto-MD plans the number of replicas and the length itself (projection), not a fixed number of rounds;
 - the defaults everywhere else: CHARMM36m, 300 K, 0.15 M NaCl, pH 7, 1.0 nm cubic box, precision 0.05.
 
-Set the run name to `case1_automd`, confirm, and leave it running. Closing the page does not stop the run.
+Confirm, and leave it running. Closing the page does not stop the run. The chat chooses the run name and shows it on the card (a card has no field to change it, and a second message would add to the prompt). The real run of this case is `ala5_rama_custom`, so the commands below use that name.
 
 ## Then run the control
 
@@ -51,8 +51,8 @@ trajectories independent of the Auto-MD run.
 ## Collect
 
 ```bash
-python -m mdagent compare --run runs/case1_automd --reference runs/case1_control | tee case_studies/case1-ala5-basins/compare.txt
-python -m mdagent diagnose --run runs/case1_automd --each-round | tee case_studies/case1-ala5-basins/diagnose.txt
+python -m mdagent compare --run runs/ala5_rama_custom --reference runs/case1_control | tee case_studies/case1-ala5-basins/compare.txt
+python -m mdagent diagnose --run runs/ala5_rama_custom --each-round | tee case_studies/case1-ala5-basins/diagnose.txt
 ```
 
 ## Passes when
@@ -84,4 +84,18 @@ look asked for 101 ns. Since `RULE_VERSION` 12 (section 9.2) a round is one look
 This attempt is not the case's run: the case runs again on `paper-freeze-4`. Nothing about the system, the
 sentence or the pass criteria changed.
 
-**The real run:** (to be filled in)
+**The real run: started 2026-12-22, still running.**
+
+| | |
+|---|---|
+| Code | tag `paper-freeze-4` (commit `73f09348c6bd5393763d0e8ec267658bcfde0d4e`, release 0.1.0b6) |
+| Computer | the development desktop (computer name `lynn`), one RTX 4090, OpenMM 8.2.0 with CUDA 11.8, in the environment that `scripts/install.sh` made |
+| Started | 2026-12-22 16:56, in the chat with the Codex backend; the sentence above was sent once |
+| What the chat did | asked nothing; showed a plan card |
+| Plan card | the preregistered plan: all 73 settings of the command equal those of section 5 (backbone basins of `rama:A:2-4`, the five regions unchanged, the agent plans, defaults everywhere else) |
+| Plan as the run printed it | 5 replicas of 1 ns (a look that only plans), then a look every 5 ns; limits 10 replicas, 2000 ns per replica, 20000 ns in all; half-width of the 95 % confidence sequence at most 0.05 for every population |
+| Run | `ala5_rama_custom` (the name the chat chose), folder `/home/lynn/Desktop/MDAgent1/runs/ala5_rama_custom` on that computer |
+| CPUs | started with `taskset -c 0-7,12-31` (the precaution of section 9.5 of the preregistration) |
+| Speed | about 1500 to 1640 ns per day for one replica |
+
+Looks, decisions, stop reason, compute, the control run and the comparison: (to be filled in when the run ends)

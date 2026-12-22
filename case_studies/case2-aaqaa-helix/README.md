@@ -26,7 +26,7 @@ Confirm only when the plan card shows:
 - that Auto-MD plans the number of replicas and the length itself (projection);
 - the defaults everywhere else (CHARMM36m, 300 K, 0.15 M NaCl, pH 7, 1.0 nm cubic box, precision 0.05).
 
-Set the run name to `case2_automd`, confirm, and leave it running.
+Confirm, and leave it running. The chat chooses the run name and shows it on the card (a card has no field to change it, and a second message would add to the prompt). Write the name down, and put it where the commands below say `case2_automd`.
 
 ## Then run the control
 

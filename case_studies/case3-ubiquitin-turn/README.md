@@ -27,7 +27,7 @@ Confirm only when the plan card shows:
 - enhanced sampling switched off (plain MD only);
 - that Auto-MD plans the replicas and the length itself: at most 10 replicas of 2 us, so a 20 us budget.
 
-Set the run name to `case3_automd`, confirm, and leave it running.
+Confirm, and leave it running. The chat chooses the run name and shows it on the card (a card has no field to change it, and a second message would add to the prompt). Write the name down, and put it where the commands below say `case3_automd`.
 
 ## No control run
 

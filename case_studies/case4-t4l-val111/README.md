@@ -27,7 +27,7 @@ Confirm only when the plan card shows:
 - enhanced sampling **not** switched off, so Auto-MD is allowed to switch method;
 - that Auto-MD plans the replicas and the length itself.
 
-Set the run name to `case4_automd`, confirm, and leave it running.
+Confirm, and leave it running. The chat chooses the run name and shows it on the card (a card has no field to change it, and a second message would add to the prompt). Write the name down, and put it where the commands below say `case4_automd`.
 
 ## Send this only if Auto-MD asks
 

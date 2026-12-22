@@ -38,7 +38,7 @@ Confirm only when the plan card shows:
 - a fixed plan in rounds, 3 replicas of at most 20 ns each. That is correct here: Auto-MD's projection allocation
   does not cover restarts from chosen frames, so the chat fills in rounds by itself.
 
-Set the run name to `case5_automd`, confirm, and leave it running.
+Confirm, and leave it running. The chat chooses the run name and shows it on the card (a card has no field to change it, and a second message would add to the prompt). Write the name down, and put it where the commands below say `case5_automd`.
 
 **What the report will and will not contain:** because the segments start from chosen conformations, the time spent
 in each basin is biased, so the basin populations come from a Markov state model of the segments. The transition
