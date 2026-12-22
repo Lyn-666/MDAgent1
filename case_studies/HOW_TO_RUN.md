@@ -19,12 +19,12 @@ chat only if you run them on the same computer**; otherwise run case 4 on its ow
 ## On a new server
 
 The computer that runs the cases is set up as a new user would set it up: the fixed release, installed with the
-install script. The tag `paper-freeze-3` and the test release `v0.1.0b5` are the same commit.
+install script. The tag `paper-freeze-4` and the test release `v0.1.0b6` are the same commit.
 
 ```bash
 git clone https://github.com/Lyn-666/MDAgent1.git
 cd MDAgent1
-git checkout paper-freeze-3        # the frozen code (= release v0.1.0b5); every case runs on this tag
+git checkout paper-freeze-4        # the frozen code (= release v0.1.0b6); every case runs on this tag
 bash scripts/install.sh            # reads the driver, installs a matching CUDA and OpenMM, offers Claude or Codex
 conda activate mdagent
 python -m openmm.testInstallation  # CUDA must pass
@@ -33,11 +33,12 @@ python -m openmm.testInstallation  # CUDA must pass
 `scripts/install.sh` picks the CUDA and OpenMM versions that the driver on that machine supports, so a server with
 an older driver is fine. If it says a driver is too old, it says which one is needed.
 
-On a computer that already has the repository, use `git fetch --tags && git checkout paper-freeze-3` instead of
-cloning, then `bash scripts/install.sh` once: it repairs the environment for this computer's driver and installs
-this code into it.
+On a computer that already has the repository, use `git fetch --tags && git checkout paper-freeze-4` instead of
+cloning, then `MDAGENT_FRESH=1 bash scripts/install.sh` once: it deletes the conda environment `mdagent` and
+creates it again, so the computer has exactly what a new user gets, with every sampling method. Only the
+environment is deleted; runs and structures stay.
 
-`git checkout paper-freeze-3` leaves you on a detached HEAD, which is what you want: the code must not move while
+`git checkout paper-freeze-4` leaves you on a detached HEAD, which is what you want: the code must not move while
 the cases run. `git status` will say so; ignore it.
 
 ## Running one case
@@ -49,7 +50,8 @@ python -m mdagent start      # or: mdagent start
 ```
 
 Read the plan the chat shows, confirm it, and leave it running (closing the page does not stop a run).
-On the test machine put `taskset -c 0-7,10-31` in front of the command.
+On the test machine put `taskset -c 0-7,10-31` in front of the command. On the development desktop
+`taskset -c 0-7,12-31` is a precaution (section 9.5 of the preregistration).
 
 Then run that case's control run from the command line, with the length its page tells you to compute from the
 finished Auto-MD run. Control runs use `--seed 2`, so they are new independent trajectories.
@@ -70,9 +72,12 @@ preregistration forbids changing the system or repeating the run with other sett
 
 ## If a run stops
 
+When the computer breaks a run off (a crash, memory used up, a power cut), the chat says so in the conversation
+that started the run. Say "continue <run name>" there, or type:
+
 ```bash
 python -m mdagent resume --run runs/<name>
 ```
 
-A crash or a power cut is continued this way. If a run cannot be continued, start it again with the same settings
-and report both runs.
+Either way the run goes on from its last finished part. Write the break into the case result. If a run cannot be
+continued, start it again with the same settings and report both runs.

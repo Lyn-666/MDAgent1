@@ -17,9 +17,14 @@ byte-identical to `paper-freeze-2`. Section 9.3 says what changed. Sections 3 an
 
 **Three faults were found in `paper-freeze-3` on the same day (section 9.4). One of them stops case 4: enhanced
 sampling did not start when the user asked for it. Trying every other function the same way found two more, both
-in the goal "stop when a given change is seen", which no case uses (section 9.5). All are fixed on `main`
-(version 0.1.0b6). No case runs on `paper-freeze-3`; the cases wait for the next freeze tag, which the user
-approves.**
+in the goal "stop when a given change is seen", which no case uses (section 9.5). No case ran on `paper-freeze-3`.
+
+**Since 2026-12-22, with the user's approval, the binding tag is `paper-freeze-4`** (read its hash with
+`git rev-list -n 1 paper-freeze-4`; the same commit is the test release `v0.1.0b6`; 472 tests passed and 6 were
+skipped in an environment made by the install script, and 484 of 484 passed with OpenMM 8.6.1). It holds the fixes
+of sections 9.4 and 9.5. The files that decide and estimate are byte-identical to `paper-freeze-2`, except the
+give-up rule of the goal "stop when a given change is seen". Section 9.6 says what was checked. Sections 3 and 5 did
+not change. The five cases run on this tag.**
 
 ## 1. Claims
 
@@ -282,10 +287,11 @@ In this order:
    neither "robust" nor "cheaper" is supported. **Repeated on `paper-freeze-2`, 2026-12-17** (new families from
    the new hash): [results_heldout_synthetic_freeze2.md](results_heldout_synthetic_freeze2.md). Again neither is
    supported; no arm that looks more than once stopped wrongly in any of the 24 families. **Not drawn again for
-   `paper-freeze-3`:** the files it exercises are byte-identical to `paper-freeze-2` (section 9.3).
-5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-3`; it was `paper-freeze-1` until
-   section 9 changed the rules on 2026-12-17, and `paper-freeze-2` until section 9.3 on 2026-12-22). Case 4 runs
-   after case 3.
+   `paper-freeze-3` or `paper-freeze-4`:** the files it exercises are byte-identical to `paper-freeze-2` (sections
+   9.3 and 9.6).
+5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-4`; it was `paper-freeze-1` until
+   section 9 changed the rules on 2026-12-17, `paper-freeze-2` until section 9.3 on 2026-12-22, and
+   `paper-freeze-3` until sections 9.4 and 9.5 on the same day). Case 4 runs after case 3.
    The order of the others is free.
 
 Nothing of sections 3 and 5 changes after step 3.
@@ -581,3 +587,41 @@ Keeping the runs off CPUs 8 to 11 (`taskset -c 0-7,12-31`) is a precaution.
 `reweight.py`, `budget.py`, `cost.py` and `core/` are still byte-identical to `paper-freeze-2`. `agent.py` differs
 from it in exactly the three places named above: the give-up rule for the goal `event_seen`, the text of the
 advice, and the text of the "seen" message.
+
+### 9.6 Fourth freeze (2026-12-22)
+
+**Why.** Sections 9.4 and 9.5 found five faults in `paper-freeze-3`, and one of them stops case 4. All are fixed.
+The user approved a new tag on 2026-12-22: `paper-freeze-4`, the same commit as the test release `v0.1.0b6`. Every
+case runs on it, in an environment that the install script made (section 9.4).
+
+**What differs from `paper-freeze-3`** (`git diff --stat paper-freeze-3 paper-freeze-4`). In the program: `cli.py`
+(the answer "continue with enhanced sampling" is run; `--observe` alone gives the fixed plan; a run writes a last
+line to its log when it ends by itself), `agent.py` (the three places of section 9.5), `chat.py` and `messages.py`
+(the message about a run that broke off). In the install: AdaptivePy and its requirements (`pyproject.toml`,
+`environment.yml`). In the tests: they start in UTF-8 mode (`tests/conftest.py`), and each fault has a test. The
+rest is documents.
+
+**Checked on the commit of the tag.**
+
+1. *Tests.* 472 pass and 6 are skipped in the environment that the install script made on the development computer
+   (OpenMM 8.2.0, CUDA 11.8; the skipped tests need OpenMM 8.3 or the `anthropic` package, which that install does
+   not hold). 484 of 484 pass in the older environment with OpenMM 8.6.1.
+2. *Rule files.* The files listed at the end of section 9.5 are byte-identical to `paper-freeze-2`
+   (`git diff paper-freeze-2 paper-freeze-4 -- <these files>` prints nothing). `agent.py` differs from it in the
+   three places of section 9.5, of which one decides, and only for the goal `event_seen`.
+3. *Development suite.* The suite of section 9.2 was run again with the same seed, this time in the new
+   environment (about 12 minutes). Its raw data file, which holds every trial of every method, is byte-identical
+   to that of the run of section 9.3, and its report differs from that report only in the line that says when it
+   was written. So the numbers of [results_dev_families.md](results_dev_families.md) hold for this tag.
+4. *The five sentences.* The two prompt texts and the two forms that go to the language model are byte-identical to
+   `paper-freeze-3` (compared by hash), so the sentences were not sent to a model again: the same input gives the
+   check of section 9.3. What could have changed is how the program reads the command on the plan card. The five
+   commands of that check were therefore resolved with the code of both tags (parser and defaults), and all 75
+   settings of each command are equal. Case 3 had no card in that check, because the structure check of 1UBQ asks
+   first; its command was written from the saved form.
+
+**The held-out synthetic test was not drawn again**, for the reason given in section 9.3: its code and the rules it
+tests are byte-identical to `paper-freeze-2`, and a new commit hash would only draw other random families.
+
+**No case has run on an earlier tag**, apart from the abandoned first attempt at case 1 that section 9.1 reports.
+So there is no earlier case result to report next to the new ones.

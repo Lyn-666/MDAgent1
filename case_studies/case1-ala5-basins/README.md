@@ -81,7 +81,7 @@ and the branch for "too little data to give up on" asked for a quarter of the bu
 `RULE_VERSION` 11 a decision that rests on less than one chunk of data may commit at most one chunk, so the same
 look asked for 101 ns. Since `RULE_VERSION` 12 (section 9.2) a round is one look interval of 5 ns per replica.
 
-This attempt is not the case's run: the case runs again on `paper-freeze-3`. Nothing about the system, the
+This attempt is not the case's run: the case runs again on `paper-freeze-4`. Nothing about the system, the
 sentence or the pass criteria changed.
 
 **The real run:** (to be filled in)
