@@ -2,7 +2,7 @@
 
 import warnings
 
-__version__ = "0.1.0b5"   # fifth test release (closed beta, 2026-12-22)
+__version__ = "0.1.0b6"   # sixth test release (closed beta, 2026-12-22)
 
 # NMR structures (for example 1ZDD) have a placeholder unit cell in the PDB file. mdtraj warns and
 # ignores it, which is the right thing to do; the warning only confuses users. Auto-MD builds its own box.

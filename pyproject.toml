@@ -4,11 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdagent"
-version = "0.1.0b5"
+version = "0.1.0b6"
 description = "MD agent that finds and fixes poorly sampled side chains in a target region"
 requires-python = ">=3.10"
 license = {text = "MIT"}
-dependencies = ["openmm>=8.2", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5", "qrcode"]
+# adaptivepy-sampling is what adaptive sampling needs. It is a requirement, not an option, so that
+# "pip install -e ." also adds it to an install made before 0.1.0b6.
+dependencies = ["openmm>=8.2", "pdbfixer", "mdtraj", "numpy", "scipy", "propka>=3.5", "qrcode", "adaptivepy-sampling"]
 
 [project.optional-dependencies]
 test = ["pytest"]

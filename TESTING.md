@@ -1,4 +1,4 @@
-# Testing Auto-MD (version 0.1.0b5, closed beta)
+# Testing Auto-MD (version 0.1.0b6, closed beta)
 
 Thank you for helping. Auto-MD runs molecular dynamics from one sentence. You say what you want to know. The agent builds the system, runs and analyses the simulations, stops when the answer is reliable, and gives you a report. Its goal is to run no unnecessary simulation.
 
@@ -16,7 +16,14 @@ This test asks three questions:
 - a Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan). You do not need to install anything for it yourself: the install script in step 1 installs Claude Code or Codex and helps you log in;
 - a GitHub account. Send your username to the person who invited you. You need it to accept the invitation and to send feedback.
 
-**New in 0.1.0b5** (if you tested an earlier version, update as in "Update before each test"; on Linux run `bash scripts/install.sh` once more, too):
+**New in 0.1.0b6** (if you tested an earlier version, update as in "Update before each test"; the cleanest way is a new environment: `MDAGENT_FRESH=1 bash scripts/install.sh`):
+
+- **Every sampling method works right after the install.** Adaptive sampling needed a package (AdaptivePy) that you had to install by hand; the install now includes it. Plain MD and enhanced sampling never needed anything extra.
+- **Pictures of the φ/ψ free-energy surface** (`backbone/*_fes.png`) are now drawn in every install.
+- **Fixed: "continue with enhanced sampling" did nothing.** When a run that Auto-MD planned itself ended with the advice to continue with enhanced sampling, and you said so, no enhanced sampling started. It starts now.
+- **The tests no longer fail on their first run on a computer.** The GPU compiler switched the text encoding to ASCII the first time it compiled; the tests now start in UTF-8 mode, as the program does.
+
+**New in 0.1.0b5:**
 
 - **The agent checks as often as it needs:** every 5 ns per replica it checks whether the goal is reached, then goes on, adds replicas or stops. It starts with 5 replicas when it plans. The intervals it reports stay valid however often they are read.
 - **Precision in one word:** say "a rough look" (targets twice as wide, about 1/4 of the sampling) or "as precise as possible" (0.6 times as wide, about 2.8 times the sampling). A number you give wins.

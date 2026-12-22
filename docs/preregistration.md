@@ -15,6 +15,10 @@ Sections 3 and 5 did not change.
 two faults that the first end-to-end run of the merged code found. The files that decide and estimate are
 byte-identical to `paper-freeze-2`. Section 9.3 says what changed. Sections 3 and 5 did not change.
 
+**Three faults were found in `paper-freeze-3` on the same day (section 9.4). One of them stops case 4: enhanced
+sampling did not start when the user asked for it. They are fixed on `main` (version 0.1.0b6). No case runs on
+`paper-freeze-3`; the cases wait for the next freeze tag, which the user approves.**
+
 ## 1. Claims
 
 The paper makes three claims about the agent (`allocation.next_step`, the projection allocation of live runs).
@@ -467,3 +471,49 @@ CPU); if it is, all three results are reported.
 
 **What did not change.** Sections 3 and 5: the fixed values, the five systems, the five sentences and the pass
 criteria.
+
+### 9.4 Faults found by installing as a new user, after the third freeze (2026-12-22)
+
+**The user's decision.** "A new user" is any computer: the user creates a new environment with the install script,
+and after that every sampling method must work with nothing installed by hand. The development computer was set
+up this way on the same day (a new environment; NVIDIA driver 550, so the script chose CUDA 11.8 with OpenMM
+8.2.0, the first install of that combination on real hardware), and each method was started the way a user starts
+it: one sentence in the chat, then "yes" on the plan card.
+
+**Three faults were found. All three are in `paper-freeze-3`.**
+
+1. *Enhanced sampling did not start when the user asked for it.* A run that Auto-MD plans itself may not switch
+   method without the user's yes. When plain MD cannot answer, the run says so and tells the user to say "continue
+   with enhanced sampling". The user's answer reached the run (`resume --enhanced-sampling`), but the run then
+   restored what it had decided for every item at its last look, and that had been decided without the answer: "set
+   aside". Enhanced sampling never started, and the run ended after a few seconds with "Enhanced sampling did not
+   run". **This is the path of case 4** (Val111 is expected not to flip, and the user answers "Yes, continue with
+   enhanced sampling"), so case 4 could not have been completed on `paper-freeze-3`. Fix: the answer makes the run
+   decide its last look again (`cli._answer_enhanced_sampling`). The rule itself (`policy.allocation_next`) already
+   handed the items to enhanced sampling once it was asked again; no file that decides or estimates changed. Test:
+   `test_asking_for_enhanced_sampling_afterwards_really_starts_it`.
+2. *A new install could not run adaptive sampling.* The package AdaptivePy was optional and had to be installed by
+   hand (the page of case 5 said so). It is now a requirement: every install holds it. Plain MD and enhanced
+   sampling need nothing beyond OpenMM, mdtraj and numpy, which every install always had.
+3. *The tests failed the first time they ran on a computer* (23 of 471 in the new environment; 24 when repeated
+   with an empty kernel cache; none on a second run). The cause is the cause of fault 1 of section 9.3, now found:
+   the CUDA compiler of the NVIDIA driver leaves the calling thread in the "C" locale whenever it compiles a kernel
+   that is not yet in its cache, and outside UTF-8 mode Python then reads and writes text files as ASCII. The
+   program was already protected (section 9.3). The tests call the program inside their own process, so they now
+   start in UTF-8 mode, too (`tests/conftest.py`).
+
+**What was run to check, on the new environment (OpenMM 8.2.0, CUDA).** The install script twice from nothing.
+The complete tests on an empty kernel cache: 24 failures without the fix of fault 3, none with it. Four chat
+conversations, each with its limits lowered to a few minutes: backbone basins by plain MD (`Ac-AAAAA-NH2`, 2 x 0.3
+ns) and then "continue with enhanced sampling" (metadynamics on phi and psi of three residues, 2 x 1 ns,
+reweighted populations written); backbone basins by adaptive sampling (`Ac-A-NH2`, 3 x 2 ns; AdaptivePy chose the
+starting frames of round 2); chi1 populations by plain MD and then "Yes, continue with enhanced sampling"
+(`Ac-AAVAA-NH2`, metadynamics on chi1 of Val3, 2 x 1 ns). Every run ended with its reports written.
+
+**Declared, because two of these peptides are case systems.** The plain MD and metadynamics test used the peptide
+of case 1 and the adaptive test the peptide of case 5, with the program's default basins and for 0.3 to 2 ns per
+replica. These runs tested whether the software runs. No rule, setting, sentence or criterion was changed after
+looking at them, and their numbers are not results (every one ended as "not enough data", as it had to).
+
+**What did not change.** Sections 3 and 5. The files that decide and estimate are still byte-identical to
+`paper-freeze-2`.

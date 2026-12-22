@@ -6,11 +6,14 @@ Plan: section 5, case 5 of [../../docs/preregistration.md](../../docs/preregistr
 
 ## First, once per environment
 
-Adaptive sampling needs its optional package:
+Adaptive sampling needs the package AdaptivePy. Since version 0.1.0b6 the install script installs it, so there is
+nothing to do. Check it once:
 
 ```bash
-pip install adaptivepy-sampling
+conda activate mdagent && python -c "import adaptivepy; print('AdaptivePy is installed')"
 ```
+
+If this fails, the environment is older than 0.1.0b6: run `python -m pip install -e .` in the project folder.
 
 ## Send this
 

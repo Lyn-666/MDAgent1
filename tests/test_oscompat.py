@@ -147,10 +147,12 @@ def test_the_command_line_starts_again_in_utf8_mode_when_the_system_says_ascii()
 def test_the_restart_is_asked_for_once_and_keeps_the_arguments(monkeypatch):
     import os
 
+    import types
+
     from mdagent import cli
 
-    if sys.flags.utf8_mode:
-        pytest.skip("the tests already run in UTF-8 mode")
+    # The tests themselves run in UTF-8 mode (tests/conftest.py), so play a process that does not.
+    monkeypatch.setattr(sys, "flags", types.SimpleNamespace(utf8_mode=0))
     seen = {}
 
     def fake_execv(program, argv):

@@ -228,6 +228,19 @@ PLANNED_REPLICAS = 5
 FIXED_REPLICAS = 3
 
 
+def _answer_enhanced_sampling(state, wanted: bool) -> None:
+    """resume --enhanced-sampling or --no-enhanced-sampling: the user's answer to "may this run switch method?".
+
+    A run that the agent planned keeps what it decided for every item at its last look (notes["policy_round"]),
+    so that a resumed run does not decide the same look twice. That choice was made without this answer: the
+    items plain MD could not answer were set aside, not handed to enhanced sampling. Kept as it was, the resumed
+    run restored "set aside" and enhanced sampling never started, although the run's own message had told the
+    user to ask for it (seen 2026-12-22 in a chat run on Ala5). So the last look is decided again."""
+    state.enhanced["enabled"] = wanted
+    state.enhanced["requested"] = bool(wanted)  # The user asked for it (guided mode).
+    state.notes.pop("policy_round", None)
+
+
 def resolve_defaults(args) -> None:
     """Fill the defaults that depend on how the run is planned (the user's decision, 2026-11-23).
 
@@ -694,8 +707,7 @@ def cmd_resume(args) -> int:
     if args.gpus is not None:
         state.md.gpus = args.gpus
     if args.enhanced_sampling is not None:
-        state.enhanced["enabled"] = args.enhanced_sampling
-        state.enhanced["requested"] = bool(args.enhanced_sampling)  # The user asked for it (guided mode).
+        _answer_enhanced_sampling(state, args.enhanced_sampling)
     if args.enhanced_ns is not None:
         state.enhanced.setdefault("settings", {})["length_ns"] = args.enhanced_ns
         state.enhanced.pop("outcome", None)  # The user asked for more: run it, then judge again.

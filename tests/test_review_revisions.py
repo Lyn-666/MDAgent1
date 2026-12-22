@@ -409,6 +409,46 @@ def test_the_live_run_hands_never_changing_items_to_enhanced_sampling_when_allow
     assert not any("其余项目照常继续" in m.get("zh", "") for m in said)
 
 
+def test_asking_for_enhanced_sampling_afterwards_really_starts_it(tmp_path):
+    """A run that the agent planned ends with "plain MD cannot answer this; say 'continue with enhanced sampling'".
+    When the user then says so (resume --enhanced-sampling), the items must go to enhanced sampling. They did not:
+    the resumed run restored the choice of its last look, which was made without that answer (2026-12-22)."""
+    from dataclasses import asdict
+
+    from mdagent.agent import Decision, Goal, LoopSettings, RunState, _apply_policy
+    from mdagent.cli import _answer_enhanced_sampling
+    from mdagent.diagnose import ResidueReport
+    from mdagent.simulate import MDSettings
+
+    goal = Goal(quantity="backbone_basins", allocation="projection", criterion="confidence", precision=0.05,
+                max_replicas=10, permissions=["stop_early", "add_replicas"])
+    state = RunState(pdb="x", target_description="t", target=[("A", 9), ("A", 52)], n_replicas=3, base_seed=1,
+                     md=MDSettings(), loop=LoopSettings(first_ns=1.0, extend_ns=100.0, max_ns=2000.0),
+                     rounds_ns=[20.0], goal=asdict(goal), backbone=["rama:A:9", "turn:A:52"],
+                     notes={"allocation": {"looks": 1, "tests": 0, "counting": 2}})
+    state.save(tmp_path)
+    done = ResidueReport("A", 9, "", transitions=[30, 30, 30], occupancies=[], dominant=["alpha_R"] * 3,
+                         name="rama:A:9", quantity="backbone", verdict="ok",
+                         standard_error={"alpha_R": 0.01}, error_within=0.01, error_between=0.01)
+    stuck = ResidueReport("A", 52, "", transitions=[0, 0, 0], occupancies=[], dominant=["betaI"] * 3,
+                          name="turn:A:52", quantity="backbone", verdict="no_flip",
+                          standard_error={"betaI": 0.0}, error_within=0.0, error_between=0.0)
+
+    def look():
+        decisions = [Decision("rama:A:9", "done", ""), Decision("turn:A:52", "extend", "")]
+        more = _apply_policy(tmp_path, state, [done, stuck], decisions, 100.0)
+        return more, decisions[1].action
+
+    assert look() == (0.0, "stalled")            # plain MD ends; the agent may not switch method by itself
+    assert look() == (0.0, "stalled")            # a resumed run keeps that choice
+    state.enhanced["requested"] = True           # what the old resume did: the answer alone changed nothing
+    assert look() == (0.0, "stalled")
+    _answer_enhanced_sampling(state, True)       # resume --enhanced-sampling now
+    assert state.enhanced["enabled"] is True and state.enhanced["requested"] is True
+    assert look() == (0.0, "enhanced_sampling")
+    assert look() == (0.0, "enhanced_sampling")  # and a later resume keeps the new choice
+
+
 def test_a_hard_judges_honesty_when_the_reference_cannot_judge_accuracy():
     """The user's decision (2026-11-23): A-Hard passes when the agent says INSUFFICIENT_EVIDENCE, with a reason from
     the data, after spending at most half of the budget, in at least the target share of trials."""

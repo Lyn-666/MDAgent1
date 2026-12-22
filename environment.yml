@@ -2,6 +2,9 @@
 # supports CUDA 12.9 or newer) or replaces them: B, CUDA 12.6 to 12.8 -> cuda-version 12.6/12.8 + openmm 8.4.0;
 # C, CUDA 11.8 to 12.5 -> cuda-version 11.8 + openmm 8.2.0. Auto-MD needs OpenMM 8.2 or newer (pdbfixer 1.12).
 # AMD (ROCm 6/7): cuda-version, openmm and pdbfixer are dropped and come from pip (openmm[hip6/7]). macOS: no cuda-version.
+# Every sampling method works after the install: plain MD and enhanced sampling (metadynamics) need only OpenMM,
+# mdtraj and numpy; adaptive sampling needs AdaptivePy (pip: adaptivepy-sampling), whose own requirements
+# (scikit-learn, joblib, pyyaml, click) come from conda-forge here. matplotlib-base draws the phi/psi pictures.
 name: mdagent
 channels:
   - conda-forge
@@ -14,9 +17,15 @@ dependencies:
   - mdtraj
   - numpy
   - scipy
+  - scikit-learn
+  - joblib
+  - pyyaml
+  - click
+  - matplotlib-base
   - pydantic>=2
   - pytest
   - qrcode
   - pip
   - pip:
       - propka>=3.5
+      - adaptivepy-sampling

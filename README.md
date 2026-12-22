@@ -52,6 +52,8 @@ On Windows: `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`. The 
 
 Older NVIDIA drivers must be updated. Linux + NVIDIA is the tested target; AMD, macOS and native Windows are not yet tested on real hardware.
 
+The install holds everything that plain MD, enhanced sampling and adaptive sampling need; nothing is installed later. To start from a clean environment on a computer that already has one, run `MDAGENT_FRESH=1 bash scripts/install.sh` (it deletes only the environment, not your runs).
+
 ### Step 3. Check the GPU
 
 ```bash
