@@ -38,6 +38,10 @@ class MDSettings:
     save_interval_ps: float = 5.0
     platform: str | None = None  # None lets OpenMM pick the fastest one.
     gpus: str = "auto"  # GPUs for parallel replicas: "auto", "1" (off) or "0,2" (devices.py).
+    # Floating-point precision of the GPU platforms (CUDA, HIP, OpenCL): "single", "mixed" or "double". None keeps
+    # the platform default, which is "single" (32-bit, the fastest). OpenMM has no 16-bit mode. The CPU platform
+    # has no such setting and ignores this field.
+    numeric_precision: str | None = None
 
 
 class ProteinDCDReporter:
@@ -127,7 +131,21 @@ def make_simulation(files: SystemFiles, s: MDSettings, seed: int, extra_forces=(
     from .envcheck import fastest_platform
 
     platform = openmm.Platform.getPlatformByName(s.platform or fastest_platform())
-    return app.Simulation(files.topology, system, integrator, platform)
+    return app.Simulation(files.topology, system, integrator, platform, platform_properties(platform, s))
+
+
+GPU_PRECISION = ("single", "mixed", "double")
+
+
+def platform_properties(platform, s: MDSettings) -> dict | None:
+    """The platform properties that MDSettings asks for: the numeric precision, on platforms that have one."""
+    if s.numeric_precision is None:
+        return None
+    if s.numeric_precision not in GPU_PRECISION:
+        raise ValueError(f"numeric_precision must be one of {GPU_PRECISION}, not {s.numeric_precision!r}.")
+    if "Precision" not in platform.getPropertyNames():
+        return None
+    return {"Precision": s.numeric_precision}
 
 
 KCAL_A2_TO_KJ_NM2 = 418.4  # 1 kcal/mol/Å² in kJ/mol/nm²

@@ -28,7 +28,7 @@ Install one of them by following its official guide, then log in with your own a
 - **Claude Code** (Claude Pro, Max, Team or Enterprise plan): https://code.claude.com/docs/en/setup
 - **Codex** (ChatGPT Plus, Pro, Team or Enterprise plan): https://github.com/openai/codex
 
-If you skip this step, the script in step 2 asks which one you use and installs it for you.
+If you skip this step, the script in step 2 asks which one you use and installs it for you. `mdagent start` does the same when it finds neither, and offers to log you in.
 
 ### Step 2. Install Auto-MD
 
@@ -89,6 +89,8 @@ Runs continue in the background when you close the chat. Ask later: "status of r
 ## Defaults
 
 5 starting replicas, at most 10 replicas × 2 µs; 300 K, CHARMM36m, 0.15 M NaCl, pH 7, 1.0 nm cubic box. Change any of them in your sentence. If you set limits yourself, Auto-MD runs up to them unless it is precise earlier. With several GPUs, replicas run in parallel (`--gpus 0,2` to choose).
+
+**Precision in one word.** Say "a rough look" and every precision target is twice as wide (about 1/4 of the sampling); say "as precise as possible" and it is 0.6 times as wide (about 2.8 times the sampling). A number you give ("within 3 %") wins. Before you confirm, the plan card also notes which force field runs and why the run is all-atom; Auto-MD does not change the force field by itself.
 
 ## When it stops
 

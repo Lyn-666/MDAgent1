@@ -207,3 +207,9 @@ marimo/_lsp/
 __marimo__/
 runs/
 structures/
+
+# Case studies: trajectories and checkpoints stay on the computer that ran them
+case_studies/**/*.dcd
+case_studies/**/*.xtc
+case_studies/**/*.nc
+case_studies/**/*.chk

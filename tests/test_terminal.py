@@ -91,8 +91,40 @@ def test_start_asks_and_remembers_the_choices(project, monkeypatch):
 def test_start_without_a_language_model_explains_what_to_do(project, monkeypatch):
     monkeypatch.setattr(backends, "available", lambda: [])
     out = []
-    assert start(project, lang="zh", read=_scripted([]), out=out.append) == 2
-    assert "Claude Code" in out[0] and "mdagent run --help" in out[0]
+    # The third choice: do not install.
+    assert start(project, lang="zh", read=_scripted(["3"]), out=out.append) == 2
+    assert "Claude Code" in out[0] and any("mdagent run --help" in line for line in out)
+
+
+def test_start_installs_the_missing_language_model_and_goes_on(project, monkeypatch):
+    monkeypatch.setattr(backends, "available", lambda: [])
+    installed = []
+    monkeypatch.setattr(backends, "install_program", lambda name, say=print: installed.append(name))
+    out = []
+    # English; install Codex (2); terminal; no web page; leave at once.
+    assert start(project, lang="en", read=_scripted(["2", "2", "1", "/quit"]), out=out.append) == 0
+    assert installed == ["codex"] and any("Installed." in line for line in out)
+    assert json.loads((project / "runs" / ".chats" / "start.json").read_text())["ui"] == "terminal"
+
+
+def test_start_says_why_an_installation_failed(project, monkeypatch):
+    monkeypatch.setattr(backends, "available", lambda: [])
+    monkeypatch.setattr(backends, "install_program", lambda name, say=print: "npm could not install it: no network")
+    out = []
+    assert start(project, lang="en", read=_scripted(["1"]), out=out.append) == 2
+    text = "\n".join(out)
+    assert "The installation failed: npm could not install it: no network" in text and "scripts/install.sh" in text
+
+
+def test_start_logs_in_when_the_user_agrees(project, monkeypatch):
+    monkeypatch.setattr(backends, "available", lambda: ["claude"])
+    state = {"in": False}
+    monkeypatch.setattr(backends, "login_problem", lambda b: None if state["in"] else "claude auth login")
+    monkeypatch.setattr(backends, "log_in", lambda b: state.update({"in": True}) or True)
+    out = []
+    # Log in now (Enter = yes); English is given; terminal; no web page; leave.
+    assert start(project, lang="en", read=_scripted(["", "2", "1", "/quit"]), out=out.append) == 0
+    assert state["in"] and any("not logged in. Log in now?" in line for line in out)
 
 
 def test_ask_uses_the_chosen_login(tmp_path, monkeypatch, capsys):
@@ -194,8 +226,17 @@ def test_start_stops_with_the_login_command_when_not_logged_in(tmp_path, monkeyp
     monkeypatch.setattr(backends, "available", lambda: ["codex"])
     monkeypatch.setattr(backends, "login_problem", lambda b: "codex login --device-auth")
     out = []
-    assert start(tmp_path, lang="en", read=_scripted([]), out=out.append) == 2
+    assert start(tmp_path, lang="en", read=_scripted(["2"]), out=out.append) == 2   # "No, I will do it later"
     assert any("codex login --device-auth" in line for line in out)
+
+
+def test_a_failed_login_still_names_the_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(backends, "available", lambda: ["claude"])
+    monkeypatch.setattr(backends, "login_problem", lambda b: "claude auth login")
+    monkeypatch.setattr(backends, "log_in", lambda b: False)
+    out = []
+    assert start(tmp_path, lang="en", read=_scripted(["1"]), out=out.append) == 2
+    assert any("claude auth login" in line for line in out)
 
 
 def test_login_problem_reads_the_status_commands(monkeypatch):
