@@ -221,6 +221,11 @@ PLANNED_MAX_NS = 2000.0   # default limit per replica when the agent plans (the 
 # seconds a look takes.
 LOOK_EVERY_NS = 5.0
 FIXED_MAX_NS = 20.0       # default limit per replica for a fixed plan (guided mode, adaptive sampling, events)
+# Replicas a run starts with when --replicas is not given. The agent starts with 5 when it plans (the user's
+# decision, 2026-12-17) and may add more. A fixed plan in rounds keeps 3, as the preregistration fixes for the
+# adaptive case study (docs/preregistration.md, section 5.1). The second freeze had made 5 the default of both.
+PLANNED_REPLICAS = 5
+FIXED_REPLICAS = 3
 
 
 def resolve_defaults(args) -> None:
@@ -242,6 +247,8 @@ def resolve_defaults(args) -> None:
     from .levels import apply as apply_level
 
     apply_level(args)   # --precision-level sets the precision targets the user did not set by number.
+    if getattr(args, "replicas", None) is None:
+        args.replicas = PLANNED_REPLICAS if args.allocation == "projection" else FIXED_REPLICAS
     # The starting number of replicas never exceeds the user's limit ("at most 2 replicas" must not start 3).
     start, limit = getattr(args, "replicas", None), getattr(args, "max_replicas", None)
     if start is not None and limit is not None and start > limit >= 1:
@@ -729,13 +736,23 @@ def cmd_diagnose(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if argv is None and os.name == "nt" and not sys.flags.utf8_mode:
-        # Python 3.11 on Windows reads and writes text in the system code page (for example GBK) unless UTF-8
-        # mode is on; the Chinese messages, reports and chats need UTF-8. The installer sets PYTHONUTF8=1 in the
-        # environment; without it, run again once in UTF-8 mode.
-        import subprocess
+    if argv is None and not sys.flags.utf8_mode and sys.executable:
+        # The decision log, the messages, the reports and the chats hold Chinese text and signs such as "×" and
+        # "µ", so they need UTF-8 whatever the system says. Without UTF-8 mode Python takes the encoding from the
+        # system: on Windows a code page (for example GBK), and on Linux the locale, which a GPU library can reset
+        # to "C" (ASCII only) in the middle of a run; the next write to decisions.log then stops the run (seen on
+        # 2026-12-22 on the OpenCL platform, in a run started from the command line). UTF-8 mode can only be
+        # chosen when Python starts, so start once more with it on. Runs started from the chat already have it
+        # (chat.Runs.launch sets PYTHONUTF8=1), and so does a Windows installation (the installer sets it).
+        os.environ["PYTHONUTF8"] = "1"   # the worker processes of parallel replicas inherit it
+        again = [sys.executable, "-X", "utf8", "-m", "mdagent", *sys.argv[1:]]
+        if os.name == "nt":
+            import subprocess
 
-        return subprocess.call([sys.executable, "-X", "utf8", "-m", "mdagent", *sys.argv[1:]])
+            return subprocess.call(again)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(sys.executable, again)   # the same process (same process ID) goes on in UTF-8 mode
     # Write each line at once, also when the output goes to a log file (nohup ... > log).
     # Otherwise Python keeps lines in a buffer and the log falls behind.
     sys.stdout.reconfigure(line_buffering=True)
@@ -878,8 +895,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--residues", help="Target residues, for example 'A:99-120,A:133'.")
     g.add_argument("--around-ligand", help="Target = residues near this ligand (residue name in the PDB).")
     r.add_argument("--cutoff-angstrom", type=float, default=5.0)
-    r.add_argument("--replicas", type=int, default=5,
-                   help="Replicas to start with (default 5, the user's decision of 2026-12-17). With the agent planning, it may add more, up to --max-replicas.")
+    r.add_argument("--replicas", type=int, default=None,
+                   help=f"Replicas to start with. Default: {PLANNED_REPLICAS} when the agent plans (it may add more, up "
+                        f"to --max-replicas), {FIXED_REPLICAS} for a fixed plan in rounds (guided mode, adaptive "
+                        "sampling, a change to watch for).")
     r.add_argument("--first-ns", type=float, default=1.0, help="Length of round 1 per replica (ns).")
     r.add_argument("--extend-ns", "--look-every", type=float, default=None, dest="extend_ns",
                    help="With --allocation projection: how often the agent checks whether the goal is reached, in "

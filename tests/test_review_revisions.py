@@ -335,10 +335,12 @@ def test_by_default_the_agent_plans_within_ten_replicas_of_two_microseconds():
     assert a.allocation == "projection" and a.max_ns == 2000.0 and a.max_replicas == 10
     assert goal.allocation == "projection" and sorted(goal.permissions) == ["add_replicas", "stop_early"]
     assert burn_in_default(a) == "auto"
+    assert a.replicas == 5   # the agent starts with 5 replicas when it plans (2026-12-17)
     for kw in (dict(mode="guided"), dict(sampling="adaptive"), dict(quantity="event")):
         b = args(**kw)
         resolve_defaults(b)
         assert b.allocation == "rounds" and b.max_ns == 20.0, kw
+        assert b.replicas == 3, kw   # a fixed plan starts with 3 replicas (preregistration 5.1, case 5)
     c = args(max_ns=500.0, allow="stop_early")
     resolve_defaults(c)
     assert c.max_ns == 500.0 and _goal_from_args(c).permissions == ["stop_early"]   # the user's words win

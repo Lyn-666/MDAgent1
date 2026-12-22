@@ -1,4 +1,4 @@
-# Testing Auto-MD (version 0.1.0b4, closed beta)
+# Testing Auto-MD (version 0.1.0b5, closed beta)
 
 Thank you for helping. Auto-MD runs molecular dynamics from one sentence. You say what you want to know. The agent builds the system, runs and analyses the simulations, stops when the answer is reliable, and gives you a report. Its goal is to run no unnecessary simulation.
 
@@ -16,7 +16,17 @@ This test asks three questions:
 - a Claude account (Pro, Max, Team or Enterprise plan) or a ChatGPT account (Plus, Pro, Team or Enterprise plan). You do not need to install anything for it yourself: the install script in step 1 installs Claude Code or Codex and helps you log in;
 - a GitHub account. Send your username to the person who invited you. You need it to accept the invitation and to send feedback.
 
-**New in 0.1.0b4** (if you tested an earlier version, update as in "Update before each test"; on Linux run `bash scripts/install.sh` once more, too):
+**New in 0.1.0b5** (if you tested an earlier version, update as in "Update before each test"; on Linux run `bash scripts/install.sh` once more, too):
+
+- **The agent checks as often as it needs:** every 5 ns per replica it checks whether the goal is reached, then goes on, adds replicas or stops. It starts with 5 replicas when it plans. The intervals it reports stay valid however often they are read.
+- **Precision in one word:** say "a rough look" (targets twice as wide, about 1/4 of the sampling) or "as precise as possible" (0.6 times as wide, about 2.8 times the sampling). A number you give wins.
+- **Notes on the plan card:** before you confirm, the card says which force field runs and why the run is all-atom. Auto-MD does not change the force field by itself.
+- **`mdagent start` installs the language model:** when the computer has neither Claude Code nor Codex, it offers to install one, and to log in.
+- **The install script keeps the computer responsive:** it runs at low priority and warns when memory is short.
+- **Adaptive sampling** now also gives backbone φ/ψ basin populations, and a peptide of one residue (`Ac-A-NH2`) can be built.
+- **Fixed:** after its first 1 ns look the agent could commit a replica's whole length limit in one round. A run started from the command line could stop with a text-encoding error.
+
+**New in 0.1.0b4:**
 
 - **Phone and other computers:** the chat web page can also be opened on your phone or another computer in the same network, with a link and QR code shown in the terminal (`mdagent start` asks). The page now fits phone screens.
 - **Several GPUs:** on a computer with several NVIDIA or AMD GPUs, the replicas of each round run at the same time, one per GPU. You wait less; the total compute stays the same.

@@ -10,6 +10,11 @@ both runs.
 441 tests passed). The first real case study found a fault in the rules; section 9 says what changed and why.
 Sections 3 and 5 did not change.
 
+**Since 2026-12-22 the binding tag is `paper-freeze-3`** (read its hash with `git rev-list -n 1 paper-freeze-3`;
+477 of 477 tests passed; the same commit is the test release `v0.1.0b5`). It adds features for new users and fixes
+two faults that the first end-to-end run of the merged code found. The files that decide and estimate are
+byte-identical to `paper-freeze-2`. Section 9.3 says what changed. Sections 3 and 5 did not change.
+
 ## 1. Claims
 
 The paper makes three claims about the agent (`allocation.next_step`, the projection allocation of live runs).
@@ -270,9 +275,11 @@ In this order:
    the result is in [results_heldout_synthetic.md](results_heldout_synthetic.md): on the held-out families
    neither "robust" nor "cheaper" is supported. **Repeated on `paper-freeze-2`, 2026-12-17** (new families from
    the new hash): [results_heldout_synthetic_freeze2.md](results_heldout_synthetic_freeze2.md). Again neither is
-   supported; no arm that looks more than once stopped wrongly in any of the 24 families.
-5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-2`; it was `paper-freeze-1` until
-   section 9 changed the rules on 2026-12-17). Case 4 runs after case 3.
+   supported; no arm that looks more than once stopped wrongly in any of the 24 families. **Not drawn again for
+   `paper-freeze-3`:** the files it exercises are byte-identical to `paper-freeze-2` (section 9.3).
+5. The five cases run on the tag (`git fetch --tags && git checkout paper-freeze-3`; it was `paper-freeze-1` until
+   section 9 changed the rules on 2026-12-17, and `paper-freeze-2` until section 9.3 on 2026-12-22). Case 4 runs
+   after case 3.
    The order of the others is free.
 
 Nothing of sections 3 and 5 changes after step 3.
@@ -394,3 +401,69 @@ beside it.
 
 **What did not change.** Sections 3 and 5: the fixed values, the five systems, the five sentences and the pass
 criteria. Section 4's claims stay as they were written, and are reported as not supported.
+
+### 9.3 Features for new users merged, two faults fixed, third freeze (2026-12-22)
+
+**The user's decision.** Auto-MD is for people who have not learned MD: they describe what they want and it runs.
+The computer that runs the cases is in effect such a new user, so it must run a fixed version that could be
+released as it is. Two branches with work from tester feedback (2026-12-09 and 2026-12-11) had never been merged
+into `main`. They were merged first, and the result is frozen as `paper-freeze-3`; the same commit is the test
+release `v0.1.0b5`.
+
+**What was merged.** (1) The install script runs at low priority, unpacks one package at a time and warns when
+memory is short or conda has only its old solver. (2) `mdagent start` offers to install the language-model program
+and to log in when the computer has neither. (3) Precision levels: one word (`--precision-level rough`, `standard`
+or `careful`) scales the precision targets together. The default is `standard`, which is every value of section 3
+and of the case sentences unchanged; a level applies only when the user asks for one in words. (4)
+`--numeric-precision`: by default nothing is set. (5) Notes on the plan card and in the report (which force field
+runs, why the run is all-atom). They inform; they change no setting. Not merged: an older layout of the case-study
+folders, which the layout of 2026-12-14 had replaced.
+
+**What the merge did not touch.** The files that decide and estimate (`allocation.py`, `uncertainty.py`,
+`experiment_a.py`, `policy.py`, `agent.py`, `basins.py`, `backbone.py`, `diagnose.py`, `observables.py`,
+`stability.py`, `msm.py`, `adaptive.py`, `enhanced.py`, `reweight.py`, `budget.py`, `cost.py`, `core/`) and the
+files that build the system (`build.py`, `peptide.py`, `protonation.py`) are byte-identical to `paper-freeze-2`:
+`git diff paper-freeze-2 paper-freeze-3 -- <these files>` prints nothing. The development suite of section 9.2 was
+run again with the same seed on the frozen commit; its report is identical line by line to
+[results_dev_families.md](results_dev_families.md) (Auto-MD 100 % / 0 % / 303, 27 % / 0 % / 240, 3 % / 0 % / 577,
+0 % / 0 % / 215; worst regret 2.614, geometric mean 1.438).
+
+**Two faults, found by the first end-to-end run of the merged code. Both were already in `paper-freeze-2`.**
+
+1. *A run started from the command line could stop with a text-encoding error.* The decision log holds the sign
+   "×". Python takes the encoding of a text file from the system locale unless its UTF-8 mode is on, and a GPU
+   library reset the locale to "C" (ASCII only) in the middle of a run; the next line written to `decisions.log`
+   then stopped the run (seen on the OpenCL platform, a peptide, 2 x 0.1 ns). Runs started from the chat were
+   never affected, because the chat starts them in UTF-8 mode. The control runs of the cases are started from the
+   command line, so the fault had to go before any case ran. Fix: the command line starts once more in UTF-8 mode
+   when it is not on (`cli.main`). Tests: `tests/test_oscompat.py`.
+2. *A fixed plan started with 5 replicas, where section 5.1 fixes 3 for case 5.* Section 9.2 raised the starting
+   number from 3 to 5 for a run that the agent plans. The code of `paper-freeze-2` raised it for every run, also for
+   the fixed plan in rounds that an adaptive run uses, so case 5 would have started 5 replicas and its plan could
+   not have matched its page. Fix: when `--replicas` is not given, a run that the agent plans starts with 5
+   (`cli.PLANNED_REPLICAS`) and a fixed plan with 3 (`cli.FIXED_REPLICAS`). Section 5.1 is unchanged; the code
+   follows it again.
+
+**The five sentences after the merge.** The merge added two paragraphs to the chat prompt (precision in words;
+force field and resolution advice). All five sentences were put through the chat again on 2026-12-22, each once, in
+a fresh project folder, with the Codex backend (the Claude Code login on the development computer had expired, so
+the check with `claude` of 2026-12-16 could not be repeated there). Each gave the settings of section 5.2: case 1
+backbone with the five regions unchanged and `rama:A:2-4`; case 2 secondary structure with a helical start; case 3
+`turn:A:52` with enhanced sampling switched off; case 4 the chi1 of A:111; case 5 `rama:A:1` with adaptive sampling
+in guided mode. No sentence set a force field, a precision level or a numeric precision. As before, the user
+compares the plan card with the case page before confirming.
+
+**Seen in that check, and unchanged since `paper-freeze-2`:** for case 3 the structure check of 1UBQ stops before
+the plan, because the file names the UniProt entry P62988, which is no longer active (it was split into P0CG47,
+P0CG48, P62979 and P62987). The check asks the user either to choose one of the four entries or to say that it
+should go on. Section 5.1 covers this ("the user answers ..., and the report says so"): what the user answered is
+written into the result of case 3.
+
+**The held-out synthetic test was not drawn again.** Its code and the rules it tests are byte-identical to
+`paper-freeze-2`, so its result stands as recorded in
+[results_heldout_synthetic_freeze2.md](results_heldout_synthetic_freeze2.md). A new commit hash would only draw
+another 20 random families for the same rules. It can still be run for the new hash (about 35 minutes on a desktop
+CPU); if it is, all three results are reported.
+
+**What did not change.** Sections 3 and 5: the fixed values, the five systems, the five sentences and the pass
+criteria.

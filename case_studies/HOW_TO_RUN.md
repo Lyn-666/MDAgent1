@@ -18,10 +18,13 @@ chat only if you run them on the same computer**; otherwise run case 4 on its ow
 
 ## On a new server
 
+The computer that runs the cases is set up as a new user would set it up: the fixed release, installed with the
+install script. The tag `paper-freeze-3` and the test release `v0.1.0b5` are the same commit.
+
 ```bash
 git clone https://github.com/Lyn-666/MDAgent1.git
 cd MDAgent1
-git checkout paper-freeze-2        # the frozen code; every case runs on this tag
+git checkout paper-freeze-3        # the frozen code (= release v0.1.0b5); every case runs on this tag
 bash scripts/install.sh            # reads the driver, installs a matching CUDA and OpenMM, offers Claude or Codex
 conda activate mdagent
 python -m openmm.testInstallation  # CUDA must pass
@@ -30,10 +33,11 @@ python -m openmm.testInstallation  # CUDA must pass
 `scripts/install.sh` picks the CUDA and OpenMM versions that the driver on that machine supports, so a server with
 an older driver is fine. If it says a driver is too old, it says which one is needed.
 
-On a computer that already has the repository, use `git fetch --tags && git checkout paper-freeze-2` instead of
-cloning, then `python -m pip install -e .` once so the installed command uses this code.
+On a computer that already has the repository, use `git fetch --tags && git checkout paper-freeze-3` instead of
+cloning, then `bash scripts/install.sh` once: it repairs the environment for this computer's driver and installs
+this code into it.
 
-`git checkout paper-freeze-2` leaves you on a detached HEAD, which is what you want: the code must not move while
+`git checkout paper-freeze-3` leaves you on a detached HEAD, which is what you want: the code must not move while
 the cases run. `git status` will say so; ignore it.
 
 ## Running one case

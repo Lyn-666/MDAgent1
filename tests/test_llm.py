@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("anthropic")
 
-from mdagent.cli import build_parser  # noqa: E402
+from mdagent.cli import build_parser, resolve_defaults  # noqa: E402
 from mdagent.llm import MODEL, RunPlan, ask, make_plan, pdb_summary, to_argv  # noqa: E402
 
 PDB = str(Path(__file__).resolve().parents[1] / "tests" / "data" / "181L.pdb")
@@ -32,6 +32,7 @@ def test_to_argv_only_sets_what_the_plan_changes():
                     "--forcefield", "amber19", "--ion-conc", "0.1", "--cation", "K+", "--max-ns", "0.3",
                     "--check-protonation"]
     args = build_parser().parse_args(argv)
+    resolve_defaults(args)   # the starting replicas depend on who plans: the agent (5) or a fixed plan (3)
     assert args.ph == 7.0 and args.replicas == 5  # Untouched options keep their defaults.
 
 

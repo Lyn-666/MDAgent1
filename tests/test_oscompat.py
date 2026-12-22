@@ -123,3 +123,64 @@ def test_flush_c_stdio_never_fails():
 @pytest.mark.skipif(oscompat.WINDOWS, reason="POSIX only")
 def test_posix_runs_get_their_own_session():
     assert oscompat.detached() == {"start_new_session": True}
+
+
+# ---------------------------------------------------------------- text encoding of a run started from the command line
+
+def _ascii_system_env():
+    """An environment where Python takes ASCII from the system: the "C" locale, with UTF-8 mode switched off."""
+    import os
+
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "LANG", "LC_CTYPE")}
+    return dict(env, LC_ALL="C", PYTHONUTF8="0")
+
+
+@pytest.mark.skipif(oscompat.WINDOWS, reason="POSIX locales")
+def test_the_command_line_starts_again_in_utf8_mode_when_the_system_says_ascii():
+    # The help text holds "µ". With an ASCII system encoding the old command line stopped with UnicodeEncodeError.
+    done = subprocess.run([sys.executable, "-m", "mdagent", "run", "--help"], capture_output=True,
+                          env=_ascii_system_env(), timeout=120)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-400:]
+    assert "µ" in done.stdout.decode("utf-8")
+
+
+def test_the_restart_is_asked_for_once_and_keeps_the_arguments(monkeypatch):
+    import os
+
+    from mdagent import cli
+
+    if sys.flags.utf8_mode:
+        pytest.skip("the tests already run in UTF-8 mode")
+    seen = {}
+
+    def fake_execv(program, argv):
+        seen["argv"] = argv
+        raise SystemExit(0)
+
+    monkeypatch.setattr(os, "execv", fake_execv)
+    monkeypatch.setattr(subprocess, "call", lambda argv, **kw: seen.setdefault("argv", argv) and 0)
+    monkeypatch.setattr(sys, "argv", ["mdagent", "resume", "--run", "runs/x"])
+    monkeypatch.setenv("PYTHONUTF8", "0")
+    try:
+        cli.main()
+    except SystemExit:
+        pass
+    assert seen["argv"] == [sys.executable, "-X", "utf8", "-m", "mdagent", "resume", "--run", "runs/x"]
+    assert os.environ["PYTHONUTF8"] == "1"   # worker processes inherit UTF-8 mode
+
+
+def test_utf8_mode_keeps_the_decision_log_writable_after_the_locale_is_reset(tmp_path):
+    # A GPU library can reset the locale to "C" in the middle of a run. In UTF-8 mode the decision log, whose
+    # lines hold "×", is still written; without it the write failed and the run stopped (2026-12-22).
+    script = (
+        "import locale, sys, types\n"
+        "from pathlib import Path\n"
+        "locale.setlocale(locale.LC_ALL, 'C')\n"
+        "from mdagent.policy import Action, record\n"
+        "state = types.SimpleNamespace(notes={}, save=lambda run_dir: None)\n"
+        "record(Path(sys.argv[1]), state, Action('plain_md', 'extend', True, 'Next: 2 \\u00d7 0.3 ns.'))\n"
+    )
+    done = subprocess.run([sys.executable, "-X", "utf8", "-c", script, str(tmp_path)], capture_output=True,
+                          timeout=120)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-400:]
+    assert "2 × 0.3 ns" in (tmp_path / "decisions.log").read_text(encoding="utf-8")

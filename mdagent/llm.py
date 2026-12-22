@@ -120,7 +120,7 @@ class RunPlan(BaseModel):
     cation: Optional[Literal["Na+", "K+"]] = Field(None, description="Default Na+. The anion is Cl-.")
     box_shape: Optional[Literal["cube", "dodecahedron", "octahedron"]] = Field(None, description="Default cube.")
     padding_nm: Optional[float] = Field(None, description="Protein to box face distance in nm. Default 1.0.")
-    replicas: Optional[int] = Field(None, description="Number of plain MD replicas to start with. Default 5.")
+    replicas: Optional[int] = Field(None, description="Number of plain MD replicas to start with. Default 5 when Auto-MD plans, 3 for a fixed plan.")
     first_ns: Optional[float] = Field(None, description="Length of round 1 per replica in ns. Default 1.")
     extend_ns: Optional[float] = Field(None, description="Length of each later round in ns. Default: 5, or 1/20 of "
                                                          "max_ns for long budgets.")
